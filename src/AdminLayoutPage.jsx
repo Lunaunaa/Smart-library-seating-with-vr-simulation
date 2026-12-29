@@ -58,7 +58,7 @@ export default function AdminLayoutPage({ onHome }) {
       setSnapshot((current) => current?.floorNumber === number && current.layoutVersion === next.layoutVersion ? current : next);
       setSelectedTableId((current) => next.tables.some((table) => table.id === current) ? current : "");
       setSelectedSeatId((current) => next.tables.some((table) => table.seats.some((seat) => seat.id === current)) ? current : "");
-      setError("");
+      if (!popup.current?.open) setError("");
       return next;
     } catch (requestError) {
       setError(requestError.message);
@@ -137,6 +137,10 @@ export default function AdminLayoutPage({ onHome }) {
   async function addTable(event) {
     event.preventDefault();
     if (!snapshot) return;
+    if (snapshot.tables.some(t => t.label.trim().toLowerCase() === newTable.label.trim().toLowerCase())) {
+      setError("A table with this label already exists on this floor. Choose another label.");
+      return;
+    }
     const seatCount = Number(newTable.seatCount);
     const halfDimensions = [Number(newTable.width), Number(newTable.depth)];
     const draft = { position: [Number(newTable.x), Number(newTable.z)], dimensions: halfDimensions };
@@ -332,7 +336,14 @@ export default function AdminLayoutPage({ onHome }) {
             {["table","chair"].map(kind => <button key={kind} type="button" className="alp-palette-item"
               disabled={busy} draggable={!busy} aria-pressed={paletteKind===kind}
               onClick={() => setPaletteKind(paletteKind===kind ? null : kind)}
-              onDragStart={event => {event.dataTransfer.setData("application/seatspace-item",kind);event.dataTransfer.effectAllowed="copy";}}>
+              onDragStart={event => {
+                const canvas=document.createElement("canvas"); canvas.width=80; canvas.height=60;
+                const ctx=canvas.getContext("2d");
+                ctx.lineWidth=3;
+                if(kind==="table"){ctx.fillStyle="#bb8a56";ctx.strokeStyle="#593c25";ctx.fillRect(15,12,50,36);ctx.strokeRect(15,12,50,36);}
+                else {ctx.beginPath();ctx.arc(40,30,12,0,Math.PI*2);ctx.fillStyle="#196dc2";ctx.fill();ctx.strokeStyle="white";ctx.stroke();}
+                event.dataTransfer.setDragImage(canvas,40,30);
+                event.dataTransfer.setData("application/seatspace-item",kind);event.dataTransfer.effectAllowed="copy";}}>
               <svg viewBox="0 0 80 60" width="80" height="60" aria-hidden="true">
                 {kind==="table" ? <rect x="15" y="12" width="50" height="36" rx="4" fill="#bb8a56" stroke="#593c25" strokeWidth="3"/> :
                   <circle cx="40" cy="30" r="12" fill="#196dc2" stroke="white" strokeWidth="3"/>}
@@ -344,7 +355,7 @@ export default function AdminLayoutPage({ onHome }) {
           <dialog ref={popup} className="alp-edit-dialog" onCancel={event => {event.preventDefault();cancelEdit();}}>
             <button className="alp-secondary" disabled={busy} onClick={cancelEdit}>Cancel changes</button>
             <h2>Review and confirm placement</h2>
-            {error && <p role="alert">{error}</p>}
+            {error && <p className="alp-message error" role="alert">{error}</p>}
             {selectedTable && tableForm && (
               <section className="alp-section"><p className="alp-eyebrow">TABLE · {selectedTable.id}</p><h2>Edit table</h2>
                 <form onSubmit={saveTable} className="alp-form">
@@ -389,7 +400,7 @@ export default function AdminLayoutPage({ onHome }) {
               </form></section>
             )}
             {!selectedTable && !selectedSeat && (
-              <section className="alp-section"><p className="alp-eyebrow">CREATE</p><h2>Add table</h2><p className="alp-hint">Choose a label and seat count. Drag the new table on the floor plan after adding it.</p>
+              <section className="alp-section"><p className="alp-eyebrow">CREATE</p><h2>Add table</h2><p className="alp-hint">Choose a label and seat count, then confirm the dropped position.</p>
                 <form onSubmit={addTable} className="alp-form">
                   <label>Table label<input value={newTable.label} onChange={(event) => setNewTable({ ...newTable, label: event.target.value })} placeholder="e.g. T25" required maxLength="80" /></label>
                   <label>Number of seats<input type="number" min="1" max="32" value={newTable.seatCount} onChange={(event) => setNewTable({ ...newTable, seatCount: event.target.value })} required /></label>
