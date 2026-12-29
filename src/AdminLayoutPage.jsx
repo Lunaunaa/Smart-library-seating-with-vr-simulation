@@ -46,6 +46,7 @@ export default function AdminLayoutPage({ onHome }) {
   const [destinationSnapshot, setDestinationSnapshot] = useState(null);
   const [auditEvents, setAuditEvents] = useState(null);
   const [newTable, setNewTable] = useState({ label: "", seatCount: 4, x: 0, z: 0, width: 1.2, depth: 0.8, outdoor: false });
+  const [paletteKind, setPaletteKind] = useState(null);
   const drag = useRef(null);
   const popup = useRef(null);
   const [dragging, setDragging] = useState(false);
@@ -249,6 +250,25 @@ export default function AdminLayoutPage({ onHome }) {
   const moveTable = moveDrag;
   const moveSeat = moveDrag;
 
+  function placeItem(event, kind) {
+    if (!kind || busy || !snapshot) return;
+    event.preventDefault();
+    const [x,z] = planPoint(event);
+    if (x < bounds.minX || x > bounds.minX+bounds.width || z < bounds.minZ || z > bounds.minZ+bounds.height) return;
+    setSelectedSeatId(""); setTableForm(null);
+    if (kind === "table") {
+      setSelectedTableId(""); setSeatForm(null);
+      setNewTable({...newTable,x,z});
+    } else {
+      const active = snapshot.tables.filter(t => t.isActive);
+      if (!active.length) { setError("Add a table before adding a chair."); return; }
+      const table = active.reduce((a,b) => Math.hypot(a.position[0]-x,a.position[1]-z) < Math.hypot(b.position[0]-x,b.position[1]-z) ? a : b);
+      setSelectedTableId(table.id);
+      setSeatForm({number:Math.max(0,...table.seats.map(s=>s.number))+1,x,z,rotation:0,count:1});
+    }
+    setPaletteKind(null); setError(""); popup.current.showModal();
+  }
+
   function changeDestinationTable(tableId) {
     const targetSnapshot = (seatForm.destinationFloor || floorNumber) === floorNumber ? snapshot : destinationSnapshot;
     const target = targetSnapshot?.tables.find((table) => table.id === tableId);
@@ -289,7 +309,9 @@ export default function AdminLayoutPage({ onHome }) {
           <section className="alp-plan-card" aria-label={`${snapshot.label} layout editor`}>
             <div className="alp-plan-heading"><div><h2>{snapshot.label}</h2><p>Choose a table or individual chair to edit. Inactive records are shown dashed.</p></div><span>{snapshot.tables.filter((table) => table.isActive).length} active tables · {snapshot.tables.reduce((total, table) => total + activeSeatCount(table), 0)} active seats</span></div>
             <button className="alp-primary" onClick={() => {setSelectedTableId("");setSelectedSeatId("");setTableForm(null);setSeatForm(null);popup.current.showModal();}}>Add table</button>
-            <svg className="alp-plan" viewBox={`${bounds.minX} ${bounds.minZ} ${bounds.width} ${bounds.height}`} role="img" aria-label={`${snapshot.label} floor plan with selectable tables and seats`}>
+            <svg onDragOver={event => {if (!busy) {event.preventDefault();event.dataTransfer.dropEffect="copy";}}}
+              onDrop={event => {const kind=event.dataTransfer.getData("application/seatspace-item");if (["table","chair"].includes(kind)) placeItem(event,kind);}}
+              onClick={event => {if (paletteKind) placeItem(event,paletteKind);}} className="alp-plan" viewBox={`${bounds.minX} ${bounds.minZ} ${bounds.width} ${bounds.height}`} role="img" aria-label={`${snapshot.label} floor plan with selectable tables and seats`}>
               {(snapshot.layout.zones ?? []).map((zone) => <rect key={zone.id} x={zone.x-zone.w/2} y={zone.z-zone.d/2} width={zone.w} height={zone.d} fill={zone.color || "#f6f0df"} stroke="#a7b0b9" strokeWidth="0.04" />)}
               {(snapshot.layout.walls ?? []).map((wall, index) => <line key={`wall-${index}`} x1={wall.x1} y1={wall.z1} x2={wall.x2} y2={wall.z2} stroke="#18212b" strokeWidth="0.22" strokeLinecap="square" />)}
               {snapshot.tables.map((table) => {
@@ -304,6 +326,21 @@ export default function AdminLayoutPage({ onHome }) {
               })}
             </svg>
           </section>
+          <aside className="alp-palette alp-section">
+            <h2>Add furniture</h2>
+            <p>Drag a symbol onto the plan. Or select it, then click a position.</p>
+            {["table","chair"].map(kind => <button key={kind} type="button" className="alp-palette-item"
+              disabled={busy} draggable={!busy} aria-pressed={paletteKind===kind}
+              onClick={() => setPaletteKind(paletteKind===kind ? null : kind)}
+              onDragStart={event => {event.dataTransfer.setData("application/seatspace-item",kind);event.dataTransfer.effectAllowed="copy";}}>
+              <svg viewBox="0 0 80 60" width="80" height="60" aria-hidden="true">
+                {kind==="table" ? <rect x="15" y="12" width="50" height="36" rx="4" fill="#bb8a56" stroke="#593c25" strokeWidth="3"/> :
+                  <circle cx="40" cy="30" r="12" fill="#196dc2" stroke="white" strokeWidth="3"/>}
+              </svg>
+              <strong>{kind==="table" ? "Table" : "Chair"}</strong>
+            </button>)}
+            {paletteKind && <p role="status">Click the plan to place a {paletteKind}.</p>}
+          </aside>
           <dialog ref={popup} className="alp-edit-dialog" onCancel={event => {event.preventDefault();cancelEdit();}}>
             <button className="alp-secondary" disabled={busy} onClick={cancelEdit}>Cancel changes</button>
             <h2>Review and confirm placement</h2>
@@ -339,6 +376,10 @@ export default function AdminLayoutPage({ onHome }) {
             )}
             {seatForm && !selectedSeat && selectedTable && (
               <section className="alp-section"><p className="alp-eyebrow">NEW SEAT</p><h2>Add to {selectedTable.label}</h2><form onSubmit={addSeat} className="alp-form">
+                <label>Table<select value={selectedTableId} onChange={event => {
+                  const table=snapshot.tables.find(t=>t.id===event.target.value);
+                  setSelectedTableId(table.id);setSeatForm({...seatForm,number:Math.max(0,...table.seats.map(s=>s.number))+1});
+                }}>{snapshot.tables.filter(t=>t.isActive).map(t=><option key={t.id} value={t.id}>{t.label} · {t.id}</option>)}</select></label>
                 <label>Number of seats<input type="number" min="1" max="32" value={seatForm.count || 1} onChange={(event) => setSeatForm({ ...seatForm, count: event.target.value })} required /></label>
                 <p className="alp-hint">Additional seats are spaced 0.55 units along the table. Review their positions after saving.</p>
                 <label>Seat number<input type="number" min="1" max="100" value={seatForm.number} onChange={(event) => setSeatForm({ ...seatForm, number: event.target.value })} required /></label>
@@ -352,7 +393,7 @@ export default function AdminLayoutPage({ onHome }) {
                 <form onSubmit={addTable} className="alp-form">
                   <label>Table label<input value={newTable.label} onChange={(event) => setNewTable({ ...newTable, label: event.target.value })} placeholder="e.g. T25" required maxLength="80" /></label>
                   <label>Number of seats<input type="number" min="1" max="32" value={newTable.seatCount} onChange={(event) => setNewTable({ ...newTable, seatCount: event.target.value })} required /></label>
-                  <div className="alp-grid2"><label>Center X<input type="number" step="0.01" value={newTable.x} onChange={(event) => setNewTable({ ...newTable, x: event.target.value })} required /></label><label>Center Z<input type="number" step="0.01" value={newTable.z} onChange={(event) => setNewTable({ ...newTable, z: event.target.value })} required /></label></div>
+                  <p>Placement selected on the floor plan.</p>
                   <div className="alp-grid2"><label>Half-width<input type="number" step="0.01" min="0.2" value={newTable.width} onChange={(event) => setNewTable({ ...newTable, width: event.target.value })} required /></label><label>Half-depth<input type="number" step="0.01" min="0.2" value={newTable.depth} onChange={(event) => setNewTable({ ...newTable, depth: event.target.value })} required /></label></div>
                   <label className="alp-check"><input type="checkbox" checked={newTable.outdoor} onChange={(event) => setNewTable({ ...newTable, outdoor: event.target.checked })} /> Outdoor table</label>
                   <button className="alp-primary" disabled={busy || !snapshot}>Add table and seats</button>

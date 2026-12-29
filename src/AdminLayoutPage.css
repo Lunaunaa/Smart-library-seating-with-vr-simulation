@@ -53,3 +53,7 @@
 .alp-edit-dialog { width: min(480px,90vw); max-height:85vh; overflow:auto; background:#101c2b; color:#edf7ff; border:1px solid #42536b; border-radius:18px; padding:24px; }
 .alp-edit-dialog::backdrop { background:#0009; }
 .alp-plan { touch-action:none; user-select:none; }
+.alp-palette { align-self:start; position:sticky; top:20px; }
+.alp-palette-item { display:flex; align-items:center; gap:16px; width:100%; margin:12px 0; padding:12px; border:1px solid #40516b; border-radius:12px; background:#162337; color:white; cursor:grab; }
+.alp-palette-item[aria-pressed=true] { outline:2px solid #63d5b2; }
+.alp-palette-item svg { pointer-events:none; }
