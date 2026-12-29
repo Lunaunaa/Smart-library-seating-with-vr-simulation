@@ -45,6 +45,7 @@ export default function AdminLayoutPage({ onHome }) {
   const [destinationSnapshot, setDestinationSnapshot] = useState(null);
   const [auditEvents, setAuditEvents] = useState(null);
   const [newTable, setNewTable] = useState({ label: "", seatCount: 4, x: 0, z: 0, width: 1.2, depth: 0.8, outdoor: false });
+  const [dragging, setDragging] = useState(false);
 
   const loadFloor = useCallback(async (number = floorNumber, silent = false) => {
     if (!silent) setError("");
@@ -199,6 +200,46 @@ export default function AdminLayoutPage({ onHome }) {
     setSeatForm({ tableId: table.id, destinationFloor: floorNumber, number: seat.number, x: seat.position.x, z: seat.position.z, rotation: seat.position.rotation });
   }
 
+  function planPoint(event) {
+    const svg = event.currentTarget.ownerSVGElement || event.currentTarget;
+    const point = svg.createSVGPoint();
+    point.x = event.clientX; point.y = event.clientY;
+    const mapped = point.matrixTransform(svg.getScreenCTM().inverse());
+    return [mapped.x, mapped.y];
+  }
+  function dragTable(event, table) {
+    if (!table.isActive) return;
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDragging(true);
+    const [x, z] = planPoint(event);
+    setTableForm((form) => ({ ...form, x, z }));
+  }
+  function moveTable(event, table) {
+    if (!dragging || selectedTableId !== table.id) return;
+    const [x, z] = planPoint(event);
+    setTableForm((form) => ({ ...form, x, z }));
+  }
+  function finishDrag(event) {
+    if (!dragging) return;
+    setDragging(false);
+    try { event.currentTarget.releasePointerCapture(event.pointerId); } catch { /* capture may already be released */ }
+  }
+  function dragSeat(event, seat, table) {
+    if (!table.isActive || !seat.isActive) return;
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    selectSeat(seat, table);
+    setDragging(true);
+    const [x, z] = planPoint(event);
+    setSeatForm((form) => ({ ...form, x, z }));
+  }
+  function moveSeat(event, seat) {
+    if (!dragging || selectedSeatId !== seat.id) return;
+    const [x, z] = planPoint(event);
+    setSeatForm((form) => ({ ...form, x, z }));
+  }
+
   function changeDestinationTable(tableId) {
     const targetSnapshot = (seatForm.destinationFloor || floorNumber) === floorNumber ? snapshot : destinationSnapshot;
     const target = targetSnapshot?.tables.find((table) => table.id === tableId);
@@ -244,10 +285,10 @@ export default function AdminLayoutPage({ onHome }) {
               {snapshot.tables.map((table) => {
                 const [x, z] = table.position; const [halfW, halfD] = table.dimensions;
                 const tableSelected = selectedTableId === table.id;
-                return <g key={table.id} className={`alp-table ${table.isActive ? "" : "inactive"}`} onClick={() => { if (table.isActive) selectTable(table); }} role="button" tabIndex={table.isActive ? 0 : -1} aria-disabled={!table.isActive} aria-label={`${table.label}, ${activeSeatCount(table)} active seats`}>
-                  <rect transform={`rotate(${-Number(table.rotation || 0) * 180 / Math.PI} ${x} ${z})`} x={x-halfW} y={z-halfD} width={Math.max(halfW*2,0.45)} height={Math.max(halfD*2,0.35)} rx="0.08" fill={tableSelected ? "#75b8a1" : table.isActive ? "#bb8a56" : "#8f969c"} stroke={tableSelected ? "#0f5947" : "#593c25"} strokeWidth={tableSelected ? "0.10" : "0.045"} strokeDasharray={table.isActive ? undefined : "0.16 0.1"} />
+                return <g key={table.id} className={`alp-table ${table.isActive ? "" : "inactive"}`} onClick={() => { if (table.isActive && !dragging) selectTable(table); }} onPointerDown={(event) => dragTable(event, table)} onPointerMove={(event) => moveTable(event, table)} onPointerUp={finishDrag} role="button" tabIndex={table.isActive ? 0 : -1} aria-disabled={!table.isActive} aria-label={`${table.label}, ${activeSeatCount(table)} active seats`} style={{touchAction:"none",cursor:table.isActive?"grab":"default"}}>
+                  <rect transform={`rotate(${-Number(table.rotation || 0) * 180 / Math.PI} ${x} ${z})`} x={tableForm && tableSelected ? Number(tableForm.x)-halfW : x-halfW} y={tableForm && tableSelected ? Number(tableForm.z)-halfD : z-halfD} width={Math.max(halfW*2,0.45)} height={Math.max(halfD*2,0.35)} rx="0.08" fill={tableSelected ? "#75b8a1" : table.isActive ? "#bb8a56" : "#8f969c"} stroke={tableSelected ? "#0f5947" : "#593c25"} strokeWidth={tableSelected ? "0.10" : "0.045"} strokeDasharray={table.isActive ? undefined : "0.16 0.1"} />
                   <text x={x} y={z} textAnchor="middle" dominantBaseline="middle">{table.label}</text>
-                  {table.seats.map((seat) => <circle key={seat.id} className={`alp-seat ${seat.isActive ? "" : "inactive"} ${selectedSeatId === seat.id ? "selected" : ""}`} cx={seat.position.x} cy={seat.position.z} r="0.115" fill={seat.isActive ? "#196dc2" : "#9aa3ad"} stroke={selectedSeatId === seat.id ? "#f4ba3e" : "#ffffff"} strokeWidth="0.055" onClick={(event) => { event.stopPropagation(); if (table.isActive && seat.isActive) selectSeat(seat, table); }} />)}
+                  {table.seats.map((seat) => <circle key={seat.id} className={`alp-seat ${seat.isActive ? "" : "inactive"} ${selectedSeatId === seat.id ? "selected" : ""}`} cx={selectedSeatId === seat.id && seatForm ? seatForm.x : seat.position.x} cy={selectedSeatId === seat.id && seatForm ? seatForm.z : seat.position.z} r="0.115" fill={seat.isActive ? "#196dc2" : "#9aa3ad"} stroke={selectedSeatId === seat.id ? "#f4ba3e" : "#ffffff"} strokeWidth="0.055" style={{touchAction:"none",cursor:seat.isActive?"grab":"default"}} onPointerDown={(event) => dragSeat(event, seat, table)} onPointerMove={(event) => moveSeat(event, seat)} onPointerUp={finishDrag} onClick={(event) => { event.stopPropagation(); if (table.isActive && seat.isActive && !dragging) selectSeat(seat, table); }} />)}
                 </g>;
               })}
             </svg>
@@ -257,9 +298,9 @@ export default function AdminLayoutPage({ onHome }) {
               <section className="alp-section"><p className="alp-eyebrow">TABLE · {selectedTable.id}</p><h2>Edit table</h2>
                 <form onSubmit={saveTable} className="alp-form">
                   <label>Label<input value={tableForm.label} onChange={(event) => setTableForm({ ...tableForm, label: event.target.value })} required maxLength="80" /></label>
-                  <div className="alp-grid2"><label>Center X<input type="number" step="0.01" value={tableForm.x} onChange={(event) => setTableForm({ ...tableForm, x: event.target.value })} required /></label><label>Center Z<input type="number" step="0.01" value={tableForm.z} onChange={(event) => setTableForm({ ...tableForm, z: event.target.value })} required /></label></div>
+                  <p className="alp-hint">Drag the table on the floor plan to move it. Its position updates here.</p>
                   <div className="alp-grid2"><label>Half-width<input type="number" step="0.01" min="0.2" value={tableForm.width} onChange={(event) => setTableForm({ ...tableForm, width: event.target.value })} required /></label><label>Half-depth<input type="number" step="0.01" min="0.2" value={tableForm.depth} onChange={(event) => setTableForm({ ...tableForm, depth: event.target.value })} required /></label></div>
-                  <label>Table rotation (radians)<input type="number" min={-2*Math.PI} max={2*Math.PI} step="any" value={tableForm.rotation} onChange={(event) => setTableForm({ ...tableForm, rotation: event.target.value })} required /></label>
+                  <label>Rotate table (degrees)<input type="number" min={-360} max={360} step="1" value={Number(tableForm.rotation) * 180 / Math.PI} onChange={(event) => setTableForm({ ...tableForm, rotation: Number(event.target.value) * Math.PI / 180 })} required /></label>
                   <label>Move to floor<select value={tableForm.targetFloorNumber} onChange={(event) => setTableForm({ ...tableForm, targetFloorNumber: Number(event.target.value) })}><option value="3">3rd Floor</option><option value="4">4th Floor</option></select></label>
                   <label className="alp-check"><input type="checkbox" checked={tableForm.outdoor} onChange={(event) => setTableForm({ ...tableForm, outdoor: event.target.checked })} /> Outdoor table</label>
                   <p className="alp-hint">Moving or rotating the table also moves its seats. Current or upcoming bookings block a move.</p>
@@ -275,8 +316,8 @@ export default function AdminLayoutPage({ onHome }) {
                   <label>Destination floor<select value={seatForm.destinationFloor || floorNumber} onChange={(event) => setSeatForm({ ...seatForm, destinationFloor: Number(event.target.value), tableId: "" })}><option value={3}>3rd Floor</option><option value={4}>4th Floor</option></select></label>
                   <label>Destination table<select required value={seatForm.tableId} onChange={(event) => changeDestinationTable(event.target.value)}><option value="">Choose a table</option>{((seatForm.destinationFloor || floorNumber) === floorNumber ? snapshot : destinationSnapshot)?.tables.filter((table) => table.isActive).map((table) => <option key={table.id} value={table.id}>{table.label} · {table.id}</option>)}</select></label>
                   <label>Seat number / label<input type="number" min="1" max="100" value={seatForm.number} onChange={(event) => setSeatForm({ ...seatForm, number: event.target.value })} required /></label>
-                  <div className="alp-grid2"><label>X<input type="number" step="0.01" value={seatForm.x} onChange={(event) => setSeatForm({ ...seatForm, x: event.target.value })} required /></label><label>Z<input type="number" step="0.01" value={seatForm.z} onChange={(event) => setSeatForm({ ...seatForm, z: event.target.value })} required /></label></div>
-                  <label>Facing rotation (radians)<input type="number" step="0.01" value={seatForm.rotation} onChange={(event) => setSeatForm({ ...seatForm, rotation: event.target.value })} required /></label>
+                  <p className="alp-hint">Drag this chair on the floor plan to place it.</p>
+                  <label>Rotate chair (degrees)<input type="number" min={-360} max={360} step="1" value={Number(seatForm.rotation) * 180 / Math.PI} onChange={(event) => setSeatForm({ ...seatForm, rotation: Number(event.target.value) * Math.PI / 180 })} required /></label>
                   <button className="alp-primary" disabled={busy}>Save seat</button>
                 </form>
                 {selectedSeat.isActive && <button className="alp-danger wide" disabled={busy} onClick={deactivateSeat}>Deactivate seat</button>}
@@ -287,13 +328,13 @@ export default function AdminLayoutPage({ onHome }) {
                 <label>Number of seats<input type="number" min="1" max="32" value={seatForm.count || 1} onChange={(event) => setSeatForm({ ...seatForm, count: event.target.value })} required /></label>
                 <p className="alp-hint">Additional seats are spaced 0.55 units along the table. Review their positions after saving.</p>
                 <label>Seat number<input type="number" min="1" max="100" value={seatForm.number} onChange={(event) => setSeatForm({ ...seatForm, number: event.target.value })} required /></label>
-                <div className="alp-grid2"><label>X<input type="number" step="0.01" value={seatForm.x} onChange={(event) => setSeatForm({ ...seatForm, x: event.target.value })} required /></label><label>Z<input type="number" step="0.01" value={seatForm.z} onChange={(event) => setSeatForm({ ...seatForm, z: event.target.value })} required /></label></div>
-                <label>Facing rotation (radians)<input type="number" step="0.01" value={seatForm.rotation} onChange={(event) => setSeatForm({ ...seatForm, rotation: event.target.value })} required /></label>
+                <p className="alp-hint">Drag chairs on the floor plan to arrange them.</p>
+                <label>Rotate chair (degrees)<input type="number" min={-360} max={360} step="1" value={Number(seatForm.rotation) * 180 / Math.PI} onChange={(event) => setSeatForm({ ...seatForm, rotation: Number(event.target.value) * Math.PI / 180 })} required /></label>
                 <div className="alp-row-actions"><button type="button" className="alp-secondary" onClick={() => setSeatForm(null)}>Cancel</button><button className="alp-primary" disabled={busy}>Add seat</button></div>
               </form></section>
             )}
             {!selectedTable && !selectedSeat && (
-              <section className="alp-section"><p className="alp-eyebrow">CREATE</p><h2>Add table</h2><p className="alp-hint">Enter the surveyed plan coordinates and dimensions. Suggested chair locations are shown for review after creation.</p>
+              <section className="alp-section"><p className="alp-eyebrow">CREATE</p><h2>Add table</h2><p className="alp-hint">Choose a label and seat count. Drag the new table on the floor plan after adding it.</p>
                 <form onSubmit={addTable} className="alp-form">
                   <label>Table label<input value={newTable.label} onChange={(event) => setNewTable({ ...newTable, label: event.target.value })} placeholder="e.g. T25" required maxLength="80" /></label>
                   <label>Number of seats<input type="number" min="1" max="32" value={newTable.seatCount} onChange={(event) => setNewTable({ ...newTable, seatCount: event.target.value })} required /></label>
