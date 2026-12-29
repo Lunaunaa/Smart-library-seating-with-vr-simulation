@@ -22,7 +22,8 @@
     "test:layout-db": "node server/layout-admin.integration.js",
     "test:admin-auth-db": "node server/admin-auth.integration.js",
     "db:seed": "node server/seed.js",
-    "unity:export-layout": "node scripts/export-unity-layout.js"
+    "unity:export-layout": "node scripts/export-unity-layout.js",
+    "setup:windows": "node scripts/setup-windows.js"
   },
   "dependencies": {
     "@react-three/drei": "^10.7.9",
