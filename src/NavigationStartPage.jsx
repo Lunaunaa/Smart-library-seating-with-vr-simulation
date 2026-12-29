@@ -1,8 +1,10 @@
+import GuidedWalk from "./GuidedWalk";
 import { useEffect, useState } from "react";
 import { apiRequest } from "./api";
 import "./AccountPages.css";
 
-export default function NavigationStartPage({ bookingId, onStart, onBack }) {
+export default function NavigationStartPage({ bookingId, onUnity, onBack }) {
+  const [walk, setWalk] = useState(null);
   const [data, setData] = useState(null);
   const [start, setStart] = useState("entrance");
   const [error, setError] = useState("");
@@ -20,10 +22,18 @@ export default function NavigationStartPage({ bookingId, onStart, onBack }) {
     event.preventDefault();
     setBusy(true);
     setError("");
-    try { await onStart(start); }
+    try {
+      const route = await apiRequest(`/api/navigation/bookings/${encodeURIComponent(bookingId)}?start=${encodeURIComponent(start)}`);
+      const snapshot = await apiRequest(`/api/floors/${route.floorNumber}/layout`);
+      if (String(snapshot.layoutVersion) !== String(route.layoutVersion))
+        throw new Error("The floor layout changed. Please start again for a new route.");
+      setWalk({ route, snapshot });
+    }
     catch (failure) { setError(failure.message); }
     finally { setBusy(false); }
   }
+
+  if (walk) return <GuidedWalk {...walk} onBack={onBack} onChange={() => setWalk(null)} onUnity={() => onUnity(start)} />;
 
   return <main className="account-page">
     <section className="account-card">
@@ -37,7 +47,7 @@ export default function NavigationStartPage({ bookingId, onStart, onBack }) {
         <select id="navigation-start" value={start} onChange={(event) => setStart(event.target.value)}>
           {data.starts.map((point) => <option key={point.id} value={point.id}>{point.label}</option>)}
         </select>
-        <button className="account-primary" type="submit" disabled={busy || !data.starts.length}>{busy ? "Checking route…" : "Open virtual navigation"}</button>
+        <button className="account-primary" type="submit" disabled={busy || !data.starts.length}>{busy ? "Checking route…" : "Start automatic walk"}</button>
       </form>}
       <button className="account-secondary" type="button" onClick={onBack}>Back to bookings</button>
     </section>

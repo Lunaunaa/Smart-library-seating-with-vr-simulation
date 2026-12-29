@@ -69,14 +69,8 @@ function App() {
     setPage("navigation-start");
   }
 
-  async function startNavigation(start) {
-    await apiRequest(`/api/navigation/bookings/${encodeURIComponent(navigationBooking)}?start=${encodeURIComponent(start)}`);
-    setNavigationStart(start);
-    setPage("unity");
-  }
-
   if (page === "navigation-start") return <Suspense fallback={<PageLoading>Loading starting points…</PageLoading>}>
-    <NavigationStartPage bookingId={navigationBooking} onStart={startNavigation} onBack={() => setPage("bookings")} />
+    <NavigationStartPage bookingId={navigationBooking} onUnity={(start) => { setNavigationStart(start); setPage("unity"); }} onBack={() => setPage("bookings")} />
   </Suspense>;
 
   if (page === "map") {

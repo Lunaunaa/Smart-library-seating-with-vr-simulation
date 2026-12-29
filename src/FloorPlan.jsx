@@ -1,6 +1,6 @@
 const colors = { available: "#2475cf", booked: "#ef9941", occupied: "#d84555", selected: "#16b988" };
 
-export default function FloorPlan({ floor, statuses, selected, selectSeat, selectTable }) {
+export default function FloorPlan({ floor, statuses, selected, selectSeat, selectTable, children }) {
   const zones = floor.floorZones;
   const x = Math.min(...zones.map(z => z.x - z.w/2)) - 1;
   const y = Math.min(...zones.map(z => z.z - z.d/2)) - 1;
@@ -23,5 +23,6 @@ export default function FloorPlan({ floor, statuses, selected, selectSeat, selec
           onClick={() => selectSeat(s.id)}><title>{t.label} · S{s.number} · {statuses[s.id]}</title></circle>)}
       </g>;
     })}
+    {children}
   </svg>;
 }

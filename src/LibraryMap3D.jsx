@@ -9,7 +9,7 @@ import { floor3, floor4, buildSeatState, STATUS } from "./scene3DData";
 import { apiRequest } from "./api";
 import "./LibraryMap3D.css";
 
-function mapSnapshot(response, localFloor, floorNumber) {
+export function mapSnapshot(response, localFloor, floorNumber) {
   const { label, layout, tables } = response;
   const labels = new Map();
   for (const table of tables) {
