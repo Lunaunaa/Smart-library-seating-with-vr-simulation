@@ -49,3 +49,7 @@
 .alp-seat-list small { overflow: hidden; color: #91a3ba; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 900px) { .alp-workspace { grid-template-columns: 1fr; } .alp-plan { height: 60vh; min-height: 360px; } }
 @media (max-width: 560px) { .admin-layout-page { padding: 14px; } .alp-header { align-items: flex-start; } .alp-header > button { flex: 0 0 auto; } .alp-toolbar { flex-wrap: wrap; } .alp-version { margin-left: 0; } .alp-plan-heading { align-items: flex-start; flex-direction: column; } .alp-plan { min-height: 310px; height: 52vh; } .alp-row-actions > * { flex: 1; } }
+
+.alp-edit-dialog { width: min(480px,90vw); max-height:85vh; overflow:auto; background:#101c2b; color:#edf7ff; border:1px solid #42536b; border-radius:18px; padding:24px; }
+.alp-edit-dialog::backdrop { background:#0009; }
+.alp-plan { touch-action:none; user-select:none; }

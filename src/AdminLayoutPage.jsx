@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRef, useCallback, useEffect, useMemo, useState } from "react";
 import { apiRequest } from "./api";
 import "./AdminLayoutPage.css";
 import AdminAssistant from "./AdminAssistant";
@@ -8,7 +8,8 @@ function activeSeatCount(table) {
 }
 
 function suggestSeats(table, count) {
-  const [x, z] = table.position;
+  const preview = selectedTableId === table.id && tableForm;
+                const [x, z] = preview ? [Number(preview.x), Number(preview.z)] : table.position;
   const [halfW, halfD] = table.dimensions;
   return Array.from({ length: count }, (_, index) => {
     const eachSide = Math.ceil(count / 2);
@@ -45,6 +46,8 @@ export default function AdminLayoutPage({ onHome }) {
   const [destinationSnapshot, setDestinationSnapshot] = useState(null);
   const [auditEvents, setAuditEvents] = useState(null);
   const [newTable, setNewTable] = useState({ label: "", seatCount: 4, x: 0, z: 0, width: 1.2, depth: 0.8, outdoor: false });
+  const drag = useRef(null);
+  const popup = useRef(null);
   const [dragging, setDragging] = useState(false);
 
   const loadFloor = useCallback(async (number = floorNumber, silent = false) => {
@@ -101,6 +104,8 @@ export default function AdminLayoutPage({ onHome }) {
       const result = await action();
       setNotice(successText);
       await loadFloor(floorNumber, true);
+      popup.current?.close();
+      setTableForm(null); setSeatForm(null);
       return result;
     } catch (actionError) {
       setError(actionError.message);
@@ -207,38 +212,42 @@ export default function AdminLayoutPage({ onHome }) {
     const mapped = point.matrixTransform(svg.getScreenCTM().inverse());
     return [mapped.x, mapped.y];
   }
-  function dragTable(event, table) {
-    if (!table.isActive) return;
+  function beginDrag(event, table, seat) {
+    if (busy || !table.isActive || (seat && !seat.isActive) || event.button !== 0) return;
     event.stopPropagation();
+    event.preventDefault();
+    seat ? selectSeat(seat, table) : selectTable(table);
+    const [x,z] = planPoint(event);
+    const position = seat ? [seat.position.x,seat.position.z] : table.position;
+    drag.current = {seat, table, dx:position[0]-x, dz:position[1]-z};
     event.currentTarget.setPointerCapture(event.pointerId);
     setDragging(true);
-    const [x, z] = planPoint(event);
-    setTableForm((form) => ({ ...form, x, z }));
   }
-  function moveTable(event, table) {
-    if (!dragging || selectedTableId !== table.id) return;
-    const [x, z] = planPoint(event);
-    setTableForm((form) => ({ ...form, x, z }));
+  function moveDrag(event) {
+    if (!drag.current) return;
+    event.stopPropagation();
+    const [x,z] = planPoint(event);
+    const d = drag.current;
+    const update = form => ({...form,x:x+d.dx,z:z+d.dz});
+    d.seat ? setSeatForm(update) : setTableForm(update);
   }
   function finishDrag(event) {
-    if (!dragging) return;
-    setDragging(false);
-    try { event.currentTarget.releasePointerCapture(event.pointerId); } catch { /* capture may already be released */ }
-  }
-  function dragSeat(event, seat, table) {
-    if (!table.isActive || !seat.isActive) return;
     event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    selectSeat(seat, table);
-    setDragging(true);
-    const [x, z] = planPoint(event);
-    setSeatForm((form) => ({ ...form, x, z }));
+    if (!drag.current) return;
+    drag.current = null;
+    setDragging(false);
+    event.currentTarget.releasePointerCapture(event.pointerId);
+    popup.current.showModal();
   }
-  function moveSeat(event, seat) {
-    if (!dragging || selectedSeatId !== seat.id) return;
-    const [x, z] = planPoint(event);
-    setSeatForm((form) => ({ ...form, x, z }));
+  function cancelEdit() {
+    if (busy) return;
+    popup.current.close();
+    setTableForm(null); setSeatForm(null); setSelectedTableId(""); setSelectedSeatId("");
   }
+  const dragTable = (event, table) => beginDrag(event,table);
+  const dragSeat = (event, seat, table) => beginDrag(event,table,seat);
+  const moveTable = moveDrag;
+  const moveSeat = moveDrag;
 
   function changeDestinationTable(tableId) {
     const targetSnapshot = (seatForm.destinationFloor || floorNumber) === floorNumber ? snapshot : destinationSnapshot;
@@ -279,21 +288,26 @@ export default function AdminLayoutPage({ onHome }) {
         <div className="alp-workspace">
           <section className="alp-plan-card" aria-label={`${snapshot.label} layout editor`}>
             <div className="alp-plan-heading"><div><h2>{snapshot.label}</h2><p>Choose a table or individual chair to edit. Inactive records are shown dashed.</p></div><span>{snapshot.tables.filter((table) => table.isActive).length} active tables · {snapshot.tables.reduce((total, table) => total + activeSeatCount(table), 0)} active seats</span></div>
+            <button className="alp-primary" onClick={() => {setSelectedTableId("");setSelectedSeatId("");setTableForm(null);setSeatForm(null);popup.current.showModal();}}>Add table</button>
             <svg className="alp-plan" viewBox={`${bounds.minX} ${bounds.minZ} ${bounds.width} ${bounds.height}`} role="img" aria-label={`${snapshot.label} floor plan with selectable tables and seats`}>
               {(snapshot.layout.zones ?? []).map((zone) => <rect key={zone.id} x={zone.x-zone.w/2} y={zone.z-zone.d/2} width={zone.w} height={zone.d} fill={zone.color || "#f6f0df"} stroke="#a7b0b9" strokeWidth="0.04" />)}
               {(snapshot.layout.walls ?? []).map((wall, index) => <line key={`wall-${index}`} x1={wall.x1} y1={wall.z1} x2={wall.x2} y2={wall.z2} stroke="#18212b" strokeWidth="0.22" strokeLinecap="square" />)}
               {snapshot.tables.map((table) => {
-                const [x, z] = table.position; const [halfW, halfD] = table.dimensions;
+                const preview = selectedTableId === table.id && tableForm;
+                const [x, z] = preview ? [Number(preview.x), Number(preview.z)] : table.position; const [halfW, halfD] = table.dimensions;
                 const tableSelected = selectedTableId === table.id;
-                return <g key={table.id} className={`alp-table ${table.isActive ? "" : "inactive"}`} onClick={() => { if (table.isActive && !dragging) selectTable(table); }} onPointerDown={(event) => dragTable(event, table)} onPointerMove={(event) => moveTable(event, table)} onPointerUp={finishDrag} role="button" tabIndex={table.isActive ? 0 : -1} aria-disabled={!table.isActive} aria-label={`${table.label}, ${activeSeatCount(table)} active seats`} style={{touchAction:"none",cursor:table.isActive?"grab":"default"}}>
-                  <rect transform={`rotate(${-Number(table.rotation || 0) * 180 / Math.PI} ${x} ${z})`} x={tableForm && tableSelected ? Number(tableForm.x)-halfW : x-halfW} y={tableForm && tableSelected ? Number(tableForm.z)-halfD : z-halfD} width={Math.max(halfW*2,0.45)} height={Math.max(halfD*2,0.35)} rx="0.08" fill={tableSelected ? "#75b8a1" : table.isActive ? "#bb8a56" : "#8f969c"} stroke={tableSelected ? "#0f5947" : "#593c25"} strokeWidth={tableSelected ? "0.10" : "0.045"} strokeDasharray={table.isActive ? undefined : "0.16 0.1"} />
+                return <g key={table.id} className={`alp-table ${table.isActive ? "" : "inactive"}`} onClick={(event) => event.stopPropagation()} onPointerDown={(event) => dragTable(event, table)} onPointerMove={(event) => moveTable(event, table)} onPointerUp={finishDrag} role="button" tabIndex={table.isActive ? 0 : -1} aria-disabled={!table.isActive} aria-label={`${table.label}, ${activeSeatCount(table)} active seats`} style={{touchAction:"none",cursor:table.isActive?"grab":"default"}}>
+                  <rect transform={`rotate(${-Number(preview ? preview.rotation : table.rotation || 0) * 180 / Math.PI} ${x} ${z})`} x={tableForm && tableSelected ? Number(tableForm.x)-halfW : x-halfW} y={tableForm && tableSelected ? Number(tableForm.z)-halfD : z-halfD} width={Math.max(halfW*2,0.45)} height={Math.max(halfD*2,0.35)} rx="0.08" fill={tableSelected ? "#75b8a1" : table.isActive ? "#bb8a56" : "#8f969c"} stroke={tableSelected ? "#0f5947" : "#593c25"} strokeWidth={tableSelected ? "0.10" : "0.045"} strokeDasharray={table.isActive ? undefined : "0.16 0.1"} />
                   <text x={x} y={z} textAnchor="middle" dominantBaseline="middle">{table.label}</text>
-                  {table.seats.map((seat) => <circle key={seat.id} className={`alp-seat ${seat.isActive ? "" : "inactive"} ${selectedSeatId === seat.id ? "selected" : ""}`} cx={selectedSeatId === seat.id && seatForm ? seatForm.x : seat.position.x} cy={selectedSeatId === seat.id && seatForm ? seatForm.z : seat.position.z} r="0.115" fill={seat.isActive ? "#196dc2" : "#9aa3ad"} stroke={selectedSeatId === seat.id ? "#f4ba3e" : "#ffffff"} strokeWidth="0.055" style={{touchAction:"none",cursor:seat.isActive?"grab":"default"}} onPointerDown={(event) => dragSeat(event, seat, table)} onPointerMove={(event) => moveSeat(event, seat)} onPointerUp={finishDrag} onClick={(event) => { event.stopPropagation(); if (table.isActive && seat.isActive && !dragging) selectSeat(seat, table); }} />)}
+                  {table.seats.map((seat) => <circle key={seat.id} className={`alp-seat ${seat.isActive ? "" : "inactive"} ${selectedSeatId === seat.id ? "selected" : ""}`} cx={selectedSeatId === seat.id && seatForm ? seatForm.x : preview ? x + Math.cos(preview.rotation-(table.rotation||0))*(seat.position.x-table.position[0]) + Math.sin(preview.rotation-(table.rotation||0))*(seat.position.z-table.position[1]) : seat.position.x} cy={selectedSeatId === seat.id && seatForm ? seatForm.z : preview ? z - Math.sin(preview.rotation-(table.rotation||0))*(seat.position.x-table.position[0]) + Math.cos(preview.rotation-(table.rotation||0))*(seat.position.z-table.position[1]) : seat.position.z} r="0.115" fill={seat.isActive ? "#196dc2" : "#9aa3ad"} stroke={selectedSeatId === seat.id ? "#f4ba3e" : "#ffffff"} strokeWidth="0.055" style={{touchAction:"none",cursor:seat.isActive?"grab":"default"}} onPointerDown={(event) => dragSeat(event, seat, table)} onPointerMove={(event) => moveSeat(event, seat)} onPointerUp={finishDrag} onClick={(event) => { event.stopPropagation();  }} />)}
                 </g>;
               })}
             </svg>
           </section>
-          <aside className="alp-side-panel">
+          <dialog ref={popup} className="alp-edit-dialog" onCancel={event => {event.preventDefault();cancelEdit();}}>
+            <button className="alp-secondary" disabled={busy} onClick={cancelEdit}>Cancel changes</button>
+            <h2>Review and confirm placement</h2>
+            {error && <p role="alert">{error}</p>}
             {selectedTable && tableForm && (
               <section className="alp-section"><p className="alp-eyebrow">TABLE · {selectedTable.id}</p><h2>Edit table</h2>
                 <form onSubmit={saveTable} className="alp-form">
@@ -304,7 +318,7 @@ export default function AdminLayoutPage({ onHome }) {
                   <label>Move to floor<select value={tableForm.targetFloorNumber} onChange={(event) => setTableForm({ ...tableForm, targetFloorNumber: Number(event.target.value) })}><option value="3">3rd Floor</option><option value="4">4th Floor</option></select></label>
                   <label className="alp-check"><input type="checkbox" checked={tableForm.outdoor} onChange={(event) => setTableForm({ ...tableForm, outdoor: event.target.checked })} /> Outdoor table</label>
                   <p className="alp-hint">Moving or rotating the table also moves its seats. Current or upcoming bookings block a move.</p>
-                  <button className="alp-primary" disabled={busy}>Save table</button>
+                  <button className="alp-primary" disabled={busy}>Confirm table placement</button>
                 </form>
                 <div className="alp-row-actions"><button className="alp-secondary" onClick={() => { setSeatForm({ number: Math.max(0,...selectedTable.seats.map((seat) => seat.number))+1, x: selectedTable.position[0], z: selectedTable.position[1]+selectedTable.dimensions[1]+0.3, rotation: 0 }); setSelectedSeatId(""); }}>Add seat</button><button className="alp-danger" disabled={busy} onClick={deactivateTable}>Deactivate table</button></div>
                 <h3>Seats</h3><div className="alp-seat-list">{selectedTable.seats.map((seat) => <button key={seat.id} className={selectedSeatId === seat.id ? "selected" : ""} onClick={() => selectSeat(seat, selectedTable)}><span>{`S${seat.number}`}</span><small>{seat.isActive ? seat.bookingStatus : "Inactive"} · {seat.id}</small></button>)}</div>
@@ -318,7 +332,7 @@ export default function AdminLayoutPage({ onHome }) {
                   <label>Seat number / label<input type="number" min="1" max="100" value={seatForm.number} onChange={(event) => setSeatForm({ ...seatForm, number: event.target.value })} required /></label>
                   <p className="alp-hint">Drag this chair on the floor plan to place it.</p>
                   <label>Rotate chair (degrees)<input type="number" min={-360} max={360} step="1" value={Number(seatForm.rotation) * 180 / Math.PI} onChange={(event) => setSeatForm({ ...seatForm, rotation: Number(event.target.value) * Math.PI / 180 })} required /></label>
-                  <button className="alp-primary" disabled={busy}>Save seat</button>
+                  <button className="alp-primary" disabled={busy}>Confirm seat placement</button>
                 </form>
                 {selectedSeat.isActive && <button className="alp-danger wide" disabled={busy} onClick={deactivateSeat}>Deactivate seat</button>}
               </section>
@@ -345,7 +359,7 @@ export default function AdminLayoutPage({ onHome }) {
                 </form>
               </section>
             )}
-          </aside>
+          </dialog>
         </div>
       )}
     </main>
