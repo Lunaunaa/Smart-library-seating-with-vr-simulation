@@ -33,19 +33,17 @@ try {
   await admin.connect();
   const role = await admin.query("SELECT 1 FROM pg_roles WHERE rolname='seatspace'");
   if (!role.rowCount) {
-    const appPassword = randomBytes(24).toString("hex");
-    await admin.query("CREATE ROLE seatspace LOGIN");
-    await admin.query(`ALTER ROLE seatspace WITH PASSWORD '${appPassword}'`);
-    console.log("Created the seatspace database user with a generated password.");
-    console.log("Set DATABASE_URL to postgres://seatspace:<generated password>@localhost:5432/seatspace before starting the backend.");
+    await admin.query("CREATE ROLE seatspace LOGIN PASSWORD 'change-this'");
+    console.log("Created the seatspace database user to match the example DATABASE_URL.");
   } else {
-    console.log("Keeping the existing seatspace database user unchanged.");
+    await admin.query("ALTER ROLE seatspace WITH PASSWORD 'change-this'");
+    console.log("Updated the local seatspace user password to match DATABASE_URL. Existing database contents are untouched.");
   }
   const database = await admin.query("SELECT 1 FROM pg_database WHERE datname='seatspace'");
   if (!database.rowCount) {
     await admin.query("CREATE DATABASE seatspace OWNER seatspace");
     console.log("Created the seatspace database.");
-  } else console.log("Keeping the existing seatspace database and its data unchanged.");
+  } else console.log("Existing seatspace database found. Its data will be kept.");
 } catch (error) {
   console.error(`PostgreSQL setup failed: ${error.message}`);
   process.exitCode = 1;
@@ -54,6 +52,6 @@ try {
 }
 if (process.exitCode) process.exit(process.exitCode);
 
-console.log("\nNext, set DATABASE_URL in .env to use your existing seatspace user password.");
-console.log("Then run npm run db:migrate and npm run db:seed.");
+console.log("\nDATABASE_URL=postgres://seatspace:change-this@localhost:5432/seatspace will work.");
+console.log("Next run npm run db:migrate, then npm run db:seed.");
 console.log("To make an administrator account, run npm run admin:setup -- librarian@rvce.edu.in after migrations.");
