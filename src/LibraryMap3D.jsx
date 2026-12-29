@@ -1,3 +1,4 @@
+import FloorPlan from "./FloorPlan";
 import { useState, useCallback, Suspense, useRef, useEffect, useMemo } from "react";
 import { Canvas }        from "@react-three/fiber";
 import { OrbitControls, OrthographicCamera, PerspectiveCamera } from "@react-three/drei";
@@ -93,6 +94,18 @@ function CameraFit({ view, cameraPosition, target, controlsRef, fitBounds }) {
 }
 
 export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, initialSelectedSeat, onClearPendingSeat, onOpenBookings }) {
+  const [graphicsError, setGraphicsError] = useState("");
+  function openScene(mode) {
+    const context = document.createElement("canvas").getContext("webgl2");
+    if (!context) {
+      setGraphicsError("WebGL 2 is unavailable. You can still select seats in Plan.");
+      setView("plan");
+      return;
+    }
+    context.getExtension("WEBGL_lose_context")?.loseContext();
+    setGraphicsError("");
+    setView(mode);
+  }
   const [activeFloorNumber, setActiveFloorNumber] = useState(3);
   const [floorData, setFloorData] = useState(floor3);
   const floor = floorData.label;
@@ -103,17 +116,12 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
   const [layoutError, setLayoutError] = useState("");
   const [bookingError, setBookingError] = useState("");
   const [bookingSuccess, setBookingSuccess] = useState("");
-  const [view,        setView]        = useState("3d");
+  const [view,        setView]        = useState("plan");
   const orbitRef = useRef();
   const availabilityRequest = useRef(0);
   const availabilityRange = useRef({ startAt: null, endAt: null });
   const selectedSeatRef = useRef(null);
   const camPreset   = floorData.cameraDefault;
-
-  // Mount the perspective camera first, then switch to the orthographic map
-  // after R3F has installed the scene camera. This avoids a blank first frame
-  // when the top camera is the initial default.
-  useEffect(() => { setView("top"); }, []);
 
   useEffect(() => {
     let active = true;
@@ -331,14 +339,15 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
           </div>
           {/* View toggle */}
           <div className="lm3d-view-btns">
+            <button className={`lm3d-btn sm ${view === "plan" ? "active" : ""}`} onClick={() => setView("plan")}>Plan</button>
             <button
               className={`lm3d-btn sm ${view === "3d" ? "active" : ""}`}
-              onClick={() => setView("3d")}
+              onClick={() => openScene("3d")}
               title="3D isometric view"
             >⬡ 3D</button>
             <button
               className={`lm3d-btn sm ${view === "top" ? "active" : ""}`}
-              onClick={() => setView("top")}
+              onClick={() => openScene("top")}
               title="Top-down view"
             >⊞ Top</button>
             <button
@@ -361,7 +370,12 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
       <div className="lm3d-body">
         {/* 3D Canvas */}
         <div className="lm3d-canvas-wrap">
-          <Canvas
+          {view === "plan" ? <FloorPlan floor={floorData} statuses={seatState} selected={selectedSeat}
+            selectSeat={handleSelect} selectTable={handleSelectTable}/> : <Canvas
+            dpr={1} frameloop="demand"
+            onCreated={({gl}) => gl.domElement.addEventListener("webglcontextlost", () => {
+              if (gl.domElement.isConnected) setView("plan");
+            }, {once:true})}
             shadows={view === "3d"}
             camera={{ position: cameraPos, fov: 42, near: 0.1, far: 400 }}
             gl={{ antialias: true, alpha: false }}
@@ -411,9 +425,9 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
               maxPolarAngle={Math.PI / 2.1}
               target={target3D}
             />
-          </Canvas>
+          </Canvas>}
 
-          {/* Legend overlay */}
+          {graphicsError && <p role="alert" style={{position:"absolute",top:0,background:"white",color:"#192634",padding:10}}>{graphicsError}</p>}
         <div className="lm3d-legend">
             {availabilityError
               ? <span><i className="ldot unknown" />Seats shown · status not loaded</span>
@@ -422,7 +436,7 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
 
           {/* Controls hint */}
           <div className="lm3d-hint">
-            🖱 Drag · Scroll zoom · Right-drag pan · Pinch on mobile
+            {view === "plan" ? "Select a table or chair" : "Drag · Scroll to zoom · Right-drag to pan"}
           </div>
         </div>
 

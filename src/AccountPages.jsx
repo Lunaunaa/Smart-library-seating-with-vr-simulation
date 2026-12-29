@@ -96,7 +96,12 @@ export function AdminAuthPage({ onHome, onSignedIn }) {
     try {
       const result = await apiRequest("/api/auth/admin/login", { method: "POST", body: JSON.stringify({ email, password }) });
       onSignedIn(result.user);
-    } catch (requestError) { setError(requestError.message); }
+    } catch (requestError) {
+      const unavailable = !requestError.status || requestError.status >= 500;
+      setError(unavailable && requestError.code !== "ADMIN_LOOKUP_FAILED"
+        ? "The administrator sign-in service is unavailable. Please try again later."
+        : requestError.message);
+    }
     finally { setBusy(false); }
   }
   return <AccountFrame title="Administrator sign in" onHome={onHome}>

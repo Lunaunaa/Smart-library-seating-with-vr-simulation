@@ -44,7 +44,7 @@ app.use(cors({
 }));
 app.use(express.json({ limit: "64kb" }));
 app.use(cookieParser());
-app.use("/api/auth", rateLimit({ windowMs: 15 * 60 * 1000, limit: 25, standardHeaders: "draft-8", legacyHeaders: false }));
+app.use("/api/auth", rateLimit({ skip: req => req.method === "GET" || req.method === "HEAD", windowMs: 15 * 60 * 1000, limit: 25, standardHeaders: "draft-8", legacyHeaders: false }));
 
 const signupSchema = z.object({
   email: rvceEmailSchema,
@@ -172,11 +172,33 @@ app.post("/api/auth/login", async (req, res) => {
 });
 
 app.post("/api/auth/admin/login", async (req, res) => {
-  const input = z.object({ email: z.string().trim().email().max(254).transform((v) => v.toLowerCase()), password: z.string().min(1).max(128) }).parse(req.body);
-  const result = await pool.query("SELECT id,email,display_name AS \"displayName\",password_hash FROM users WHERE email=$1", [input.email]);
-  const user = result.rows[0];
-  if (!isAdministrator(input.email) || !user?.password_hash || !(await bcrypt.compare(input.password, user.password_hash))) {
-    return res.status(401).json({ error: "Administrator email or password is incorrect." });
+  const parsed = z.object({
+    email: z.string().trim().email().max(254).transform((v) => v.toLowerCase()),
+    password: z.string().min(1).max(128),
+  }).safeParse(req.body);
+  if (!parsed.success) {
+    const error = parsed.error.issues[0].path[0] === "password"
+      ? "Enter a password between 1 and 128 characters."
+      : "Enter a valid administrator email address.";
+    return res.status(400).json({ error });
+  }
+  const input = parsed.data;
+  let user;
+  try {
+    const result = await pool.query('SELECT id,email,display_name AS "displayName",password_hash FROM users WHERE email=$1', [input.email]);
+    user = result.rows[0];
+  } catch (error) {
+    console.error("Administrator lookup failed", error.code);
+    return res.status(503).json({ code: "ADMIN_LOOKUP_FAILED", error: "Could not check the administrator account because the database query failed. Please try again later." });
+  }
+  if (!user || !isAdministrator(input.email)) {
+    return res.status(401).json({ error: "No administrator account found for this email address." });
+  }
+  if (!user.password_hash) {
+    return res.status(401).json({ error: "No password has been set for this administrator account. Contact the system administrator." });
+  }
+  if (!(await bcrypt.compare(input.password, user.password_hash))) {
+    return res.status(401).json({ error: "Incorrect administrator password. Please try again." });
   }
   res.cookie(sessionCookie, jwt.sign({ sub: user.id }, process.env.JWT_SECRET, { expiresIn: "8h", issuer: "seatspace" }), cookieOptions);
   delete user.password_hash;

@@ -70,6 +70,7 @@
       window.addEventListener("unhandledrejection", (event) => fail(event.reason));
 
       const config = {
+        devicePixelRatio: 1,
         arguments: [],
         dataUrl: "/unity/Build/unity.data.br",
         frameworkUrl: "/unity/Build/unity.framework.js.br",
@@ -96,7 +97,13 @@
           canvas.focus();
         }).catch(fail);
       };
-      document.body.appendChild(loader);
+      const probe = document.createElement("canvas").getContext("webgl2");
+      if (!probe) {
+        fail("Unity needs WebGL 2. Open this preview in a browser with graphics acceleration enabled, or use the seating plan.");
+      } else {
+        probe.getExtension("WEBGL_lose_context")?.loseContext();
+        document.body.appendChild(loader);
+      }
     </script>
   </body>
 </html>

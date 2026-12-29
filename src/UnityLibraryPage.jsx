@@ -97,7 +97,7 @@ export default function UnityLibraryPage({ user, bookingId, navigationStart = "e
       <header className="unity-page-header">
         <button className="unity-brand" onClick={onHome}>SeatSpace</button>
         <div className="unity-page-actions">
-          <button onClick={onOpenMap}>Current 3D map</button>
+          <button onClick={onOpenMap}>Seating plan</button>
           {user ? <>
             <button onClick={onOpenBookings}>My Bookings</button>
             <button onClick={onProfile}>Profile</button>
@@ -134,7 +134,7 @@ export default function UnityLibraryPage({ user, bookingId, navigationStart = "e
         <p>{playerMessage}</p>
         <div className="unity-fallback-actions">
           <button className="unity-primary" onClick={retryPlayer}>Retry Unity</button>
-          <button onClick={onOpenMap}>Open the existing 3D map</button>
+          <button onClick={onOpenMap}>Open seating plan</button>
         </div>
       </section>}
     </main>
