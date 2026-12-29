@@ -14,16 +14,16 @@ export const rvceEmailSchema = z
   .transform((email) => email.toLowerCase());
 
 export const usnSchema = z.string().trim().transform((value) => value.toUpperCase())
-  .pipe(z.string().regex(/^1RV\d{2}[A-Z]{2}\d{3}$/, "Enter a USN like 1RV24IS045."));
+  .pipe(z.string().regex(/^1RV\d{2}[A-Z]{2}\d{3}$/, "Use 1RV, two year digits, two branch letters, and three digits."));
 
 export const loginIdentifierSchema = z.string().trim().min(1).max(254)
   .transform((value) => value.includes("@") ? value.toLowerCase() : value.toUpperCase())
   .refine((value) => value.includes("@")
-    ? z.string().email().safeParse(value).success
+    ? rvceEmailSchema.safeParse(value).success
     : usnSchema.safeParse(value).success,
   "Enter your 10-character USN or RVCE email address.");
 
-const loginEmailSchema = z.string().trim().email().max(254).transform((email) => email.toLowerCase());
+const loginEmailSchema = rvceEmailSchema;
 export const loginRequestSchema = z.object({
   loginId: loginIdentifierSchema.optional(),
   // Kept for Unity and any client still sending the original API shape.
@@ -35,7 +35,9 @@ export const loginRequestSchema = z.object({
 }).transform((input) => ({ ...input, loginId: input.loginId || input.email }));
 
 export const bookingSchema = z.object({
-  seatId: z.string().regex(/^T(?:1[0-9]|2[0-4]|[1-9])-S(?:[1-9]|1[0-4])$/),
+  // Keep current floor IDs intact and accept UUID-backed seats created by the
+  // admin layout editor on either configured floor.
+  seatId: z.string().regex(/^(?:T(?:1[0-9]|2[0-4]|[1-9])|F4-[A-Z0-9-]+|F[34]-ADM-[0-9a-f-]{36})-S(?:[1-9]|[1-9][0-9]|100)$/),
   startAt: z.string().datetime({ offset: true }),
   endAt: z.string().datetime({ offset: true }),
 });

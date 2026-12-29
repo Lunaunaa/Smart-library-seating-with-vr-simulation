@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Teleportation;
@@ -5,28 +6,90 @@ using UnityEngine.XR.Interaction.Toolkit.Locomotion.Teleportation;
 public sealed class ProceduralLibraryGenerator : MonoBehaviour
 {
     private readonly List<SeatInteractable> seats = new List<SeatInteractable>();
+    private readonly Dictionary<string, Transform> tableObjects = new Dictionary<string, Transform>();
+    private readonly Dictionary<string, string> tableShapes = new Dictionary<string, string>();
+    private readonly Dictionary<string, SeatInteractable> seatObjects = new Dictionary<string, SeatInteractable>();
+    private Transform environmentRoot, furnitureRoot;
+    private string environmentSignature;
     private readonly Dictionary<string, Material> materials = new Dictionary<string, Material>();
     private Material runtimeMaterialTemplate;
     public IReadOnlyList<SeatInteractable> Seats => seats;
 
     public void Build(LibraryLayoutDocument document)
     {
-        foreach (Transform child in transform) Destroy(child.gameObject);
-        seats.Clear();
         if (document == null || document.layout == null) return;
+        var signature = document.floorNumber + ":" + JsonUtility.ToJson(document.layout);
+        if (environmentRoot == null || signature != environmentSignature)
+        {
+            if (environmentRoot != null) { environmentRoot.gameObject.SetActive(false); Destroy(environmentRoot.gameObject); }
+            environmentRoot = Child("Library environment");
+            environmentSignature = signature;
+            BuildEnvironment(document);
+        }
+        if (furnitureRoot == null) furnitureRoot = Child("Tables and seats");
+        SyncTables(document.tables);
+    }
 
-        var floors = Child("Floor areas");
+    private void BuildEnvironment(LibraryLayoutDocument document)
+    {
+        var floors = EnvironmentChild("Floor areas");
         foreach (var zone in document.layout.zones ?? new FloorZone[0]) BuildFloorZone(floors, zone);
-        BuildWalls(Child("Walls"), document.layout.walls);
-        BuildDoors(Child("Door frames"), document.layout.doors);
-        BuildBoundaries(Child("Patio boundaries"), document.layout.patioBoundaries);
-        BuildShelves(Child("Bookshelves"), document.layout.shelves);
-        BuildTables(Child("Tables and seats"), document.tables);
-        BuildPlants(Child("Greenery"), document.layout.plants);
-        BuildFurniture(Child("Furniture"), document.layout.furniture);
-        BuildRoomSigns(Child("Room signs"), document.layout.roomLabels);
-        BuildEntrance(Child("Entrance"), document.layout.entrance);
-        BuildLighting(Child("Lighting"));
+        BuildWalls(EnvironmentChild("Walls"), document.layout.walls);
+        BuildDoors(EnvironmentChild("Door frames"), document.layout.doors);
+        BuildBoundaries(EnvironmentChild("Patio boundaries"), document.layout.patioBoundaries);
+        BuildShelves(EnvironmentChild("Bookshelves"), document.layout.shelves);
+        BuildPlants(EnvironmentChild("Greenery"), document.layout.plants);
+        BuildFurniture(EnvironmentChild("Furniture"), document.layout.furniture);
+        BuildRoomSigns(EnvironmentChild("Room signs"), document.layout.roomLabels);
+        BuildEntrance(EnvironmentChild("Entrance"), document.layout.entrance);
+        BuildLighting(EnvironmentChild("Lighting"));
+    }
+
+    private Transform EnvironmentChild(string name)
+    {
+        var child = new GameObject(name).transform;
+        child.SetParent(environmentRoot, false);
+        return child;
+    }
+
+    private void SyncTables(LibraryTable[] tables)
+    {
+        var liveTables = new HashSet<string>();
+        var liveSeats = new HashSet<string>();
+        seats.Clear();
+        foreach (var table in tables ?? new LibraryTable[0])
+        {
+            if (string.IsNullOrEmpty(table.id) || table.position == null || table.position.Length < 2
+                || table.dimensions == null || table.dimensions.Length < 2) continue;
+            liveTables.Add(table.id);
+            var shape = table.dimensions[0] + "|" + table.dimensions[1] + "|" + table.label;
+            if (!tableObjects.TryGetValue(table.id, out var root) || root == null || tableShapes[table.id] != shape)
+            {
+                if (root != null) { root.gameObject.SetActive(false); Destroy(root.gameObject); }
+                BuildTables(furnitureRoot, new[] { table });
+                root = tableObjects[table.id];
+                tableShapes[table.id] = shape;
+            }
+            root.localPosition = new Vector3(table.position[0], 0f, -table.position[1]);
+            root.localRotation = Quaternion.Euler(0f, -table.rotation * Mathf.Rad2Deg, 0f);
+            foreach (var seat in table.seats ?? new LibrarySeat[0])
+            {
+                if (string.IsNullOrEmpty(seat.id) || seat.position == null || !liveSeats.Add(seat.id)) continue;
+                if (!seatObjects.TryGetValue(seat.id, out var chair) || chair == null)
+                {
+                    BuildChair(furnitureRoot, table.id, seat);
+                    chair = seatObjects[seat.id];
+                }
+                chair.RebindTable(table.id);
+                chair.transform.localPosition = new Vector3(seat.position.x, 0f, -seat.position.z);
+                chair.transform.localRotation = Quaternion.Euler(0f, -seat.position.rotation * Mathf.Rad2Deg, 0f);
+                seats.Add(chair);
+            }
+        }
+        foreach (var id in new List<string>(seatObjects.Keys))
+            if (!liveSeats.Contains(id)) { var obj = seatObjects[id]; if (obj != null) { obj.gameObject.SetActive(false); Destroy(obj.gameObject); } seatObjects.Remove(id); }
+        foreach (var id in new List<string>(tableObjects.Keys))
+            if (!liveTables.Contains(id)) { var obj = tableObjects[id]; if (obj != null) { obj.gameObject.SetActive(false); Destroy(obj.gameObject); } tableObjects.Remove(id); tableShapes.Remove(id); }
     }
 
     private Transform Child(string name)
@@ -176,19 +239,38 @@ public sealed class ProceduralLibraryGenerator : MonoBehaviour
         {
             if (table.position == null || table.position.Length < 2 || table.dimensions == null || table.dimensions.Length < 2) continue;
             var root = new GameObject("Table " + table.id).transform;
+            tableObjects[table.id] = root;
             root.SetParent(parent, false);
             root.localPosition = new Vector3(table.position[0], 0f, -table.position[1]);
+            root.localRotation = Quaternion.Euler(0f, -table.rotation * Mathf.Rad2Deg, 0f);
             // The React scene stores half-width and half-depth for Three.js boxGeometry.
             var width = table.dimensions[0] * 2f;
             var depth = table.dimensions[1] * 2f;
-            Cube(root, "Wood tabletop", new Vector3(0f, 0.76f, 0f), new Vector3(width, 0.12f, depth), "table-wood", wood, true, 0.03f);
-            var legOffsetX = Mathf.Max(0.08f, width / 2f - 0.1f);
-            var legOffsetZ = Mathf.Max(0.08f, depth / 2f - 0.1f);
-            foreach (var x in new[] { -legOffsetX, legOffsetX })
-            foreach (var z in new[] { -legOffsetZ, legOffsetZ })
-                Cube(root, "Table leg", new Vector3(x, 0.37f, z), new Vector3(0.085f, 0.74f, 0.085f), "table-legs", darkWood, true);
-            AddTableLabel(root, table.label);
-            foreach (var seat in table.seats ?? new LibrarySeat[0]) BuildChair(parent, table.id, seat);
+            var isPerimeterSeats = table.id == "F4-PERIMETER";
+            var isRoundTable = table.id != null && table.id.StartsWith("F4-ROUND", StringComparison.Ordinal);
+            if (!isPerimeterSeats)
+            {
+                if (isRoundTable)
+                {
+                    var top = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                    top.name = "Round wood tabletop";
+                    top.transform.SetParent(root, false);
+                    top.transform.localPosition = new Vector3(0f, 0.76f, 0f);
+                    var diameter = Mathf.Max(width, depth);
+                    top.transform.localScale = new Vector3(diameter, 0.06f, diameter);
+                    top.GetComponent<Renderer>().sharedMaterial = MaterialFor("table-wood", wood, 0.03f);
+                }
+                else
+                {
+                    Cube(root, "Wood tabletop", new Vector3(0f, 0.76f, 0f), new Vector3(width, 0.12f, depth), "table-wood", wood, true, 0.03f);
+                    var legOffsetX = Mathf.Max(0.08f, width / 2f - 0.1f);
+                    var legOffsetZ = Mathf.Max(0.08f, depth / 2f - 0.1f);
+                    foreach (var x in new[] { -legOffsetX, legOffsetX })
+                    foreach (var z in new[] { -legOffsetZ, legOffsetZ })
+                        Cube(root, "Table leg", new Vector3(x, 0.37f, z), new Vector3(0.085f, 0.74f, 0.085f), "table-legs", darkWood, true);
+                }
+                if (!string.IsNullOrWhiteSpace(table.label)) AddTableLabel(root, table.label);
+            }
         }
     }
 
@@ -238,7 +320,7 @@ public sealed class ProceduralLibraryGenerator : MonoBehaviour
 
         var interactable = root.AddComponent<SeatInteractable>();
         interactable.Initialize(seat.id, tableId, new[] { seatVisual.GetComponent<Renderer>(), root.transform.Find("Back pad").GetComponent<Renderer>() }, ring.GetComponent<Renderer>());
-        seats.Add(interactable);
+        seatObjects[seat.id] = interactable;
     }
 
     private void BuildShelves(Transform parent, ShelfLayout[] shelves)
@@ -309,6 +391,11 @@ public sealed class ProceduralLibraryGenerator : MonoBehaviour
         if (furniture == null) return;
         if (furniture.reception != null) BuildReception(parent, furniture.reception);
         if (furniture.sofa != null) BuildSofa(parent, furniture.sofa);
+        if (furniture.screen != null && furniture.screen.pos != null && furniture.screen.size != null)
+        {
+            Cube(parent, "Wall display", new Vector3(furniture.screen.pos[0], furniture.screen.size[1] / 2f, -furniture.screen.pos[1]),
+                new Vector3(0.08f, furniture.screen.size[1], furniture.screen.size[0]), "wall-display", new Color32(27, 103, 220, 255), false, 0.12f);
+        }
     }
 
     private void BuildReception(Transform parent, FurnitureItem item)

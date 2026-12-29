@@ -1,7 +1,7 @@
 import "dotenv/config";
 import bcrypt from "bcryptjs";
 import pool, { withTransaction } from "./db.js";
-import { floor3 } from "../src/scene3DData.js";
+import { floor3, floor4 } from "../src/scene3DData.js";
 
 const accountSeeds = [
   { email: process.env.SEED_STUDENT_EMAIL, password: process.env.SEED_STUDENT_PASSWORD, name: "Demo Student" },
@@ -52,6 +52,47 @@ try {
     }
     }
 
+    const floor4Existing = await client.query(
+      `SELECT EXISTS (SELECT 1 FROM library_floors WHERE floor_number = 4) AS floor_exists,
+              (SELECT count(*) FROM library_tables WHERE floor_number = 4)::int AS table_count,
+              (SELECT count(*) FROM seats s JOIN library_tables t ON t.id=s.table_id WHERE t.floor_number = 4)::int AS seat_count`,
+    );
+    const f4 = floor4Existing.rows[0];
+    if (!f4.floor_exists && (f4.table_count || f4.seat_count)) {
+      throw new Error("Seed stopped: 4th-floor tables/seats exist without a floor record. Inspect them before making changes.");
+    }
+    const expectedF4Seats = floor4.tables.reduce((sum, table) => sum + table.seats, 0);
+    if (f4.floor_exists && (f4.table_count !== floor4.tables.length || f4.seat_count !== expectedF4Seats)) {
+      throw new Error(`Seed stopped: an existing 4th-floor record has ${f4.table_count} tables / ${f4.seat_count} seats; expected ${floor4.tables.length} / ${expectedF4Seats}. Existing data was left untouched.`);
+    }
+    if (!f4.floor_exists) {
+      await client.query(
+        `INSERT INTO library_floors (floor_number, label, layout) VALUES (4, $1, $2::jsonb)`,
+        [floor4.label, JSON.stringify({
+          zones: floor4.floorZones, walls: floor4.wallSegments, doors: floor4.doors,
+          patioBoundaries: floor4.fences, roomLabels: floor4.roomLabels,
+          shelves: floor4.shelves, plants: floor4.plants, entrance: floor4.entrance,
+          furniture: floor4.furniture, cameraDefault: floor4.cameraDefault,
+          fitBounds: floor4.fitBounds, designNotes: floor4.designNotes,
+        })],
+      );
+      for (const table of floor4.tables) {
+        await client.query(
+          `INSERT INTO library_tables (id, floor_number, label, seat_count, position, dimensions, outdoor)
+           VALUES ($1, 4, $2, $3, $4::jsonb, $5::jsonb, $6)`,
+          [table.id, table.label ?? table.id, table.seats, JSON.stringify(table.pos), JSON.stringify(table.size), table.outdoor],
+        );
+        for (const [index, chair] of table.chairPositions.entries()) {
+          const [offsetX, offsetZ, rotation] = chair;
+          await client.query(
+            `INSERT INTO seats (id, table_id, seat_number, position) VALUES ($1, $2, $3, $4::jsonb)`,
+            [`${table.id}-S${index + 1}`, table.id, index + 1,
+              JSON.stringify({ x: table.pos[0] + offsetX, z: table.pos[1] + offsetZ, rotation })],
+          );
+        }
+      }
+    }
+
     for (const account of accountSeeds.filter(({ email }) => email)) {
       const passwordHash = await bcrypt.hash(account.password, 12);
       await client.query(
@@ -63,9 +104,9 @@ try {
     return emptyLayout;
   });
 
-  console.log(`Seed complete. Third-floor layout ${layoutAdded ? "added" : "preserved"}; fictional demo student account ${demo.email ? "inserted if new" : "not configured"}.`);
+  console.log(`Seed complete. Third-floor layout ${layoutAdded ? "added" : "preserved"}; fourth-floor layout added if missing, otherwise preserved; fictional demo student account ${demo.email ? "inserted if new" : "not configured"}.`);
 } catch (error) {
-  console.error("Seed failed:", error.message);
+  console.error("Seed failed:", error);
   process.exitCode = 1;
 } finally {
   await pool.end();

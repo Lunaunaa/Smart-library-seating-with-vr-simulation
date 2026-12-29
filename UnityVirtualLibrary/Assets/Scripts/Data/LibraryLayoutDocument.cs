@@ -4,11 +4,20 @@ using System;
 public sealed class LibraryLayoutDocument
 {
     public int floorNumber;
+    // PostgreSQL bigint values are serialized by the API as JSON strings.
+    public string layoutVersion;
     public string label;
     public float unitsPerPixel;
     public string coordinateNotes;
     public LibraryGeometry layout;
     public LibraryTable[] tables;
+}
+
+[Serializable]
+public sealed class LibraryLayoutVersionResponse
+{
+    public int floorNumber;
+    public string layoutVersion;
 }
 
 [Serializable]
@@ -77,6 +86,7 @@ public sealed class FurnitureLayout
 {
     public FurnitureItem reception;
     public FurnitureItem sofa;
+    public FurnitureItem screen;
 }
 
 [Serializable]
@@ -93,6 +103,7 @@ public sealed class LibraryTable
     public int seatCount;
     public float[] position;
     public float[] dimensions;
+    public float rotation;
     public bool outdoor;
     public LibrarySeat[] seats;
 }
@@ -168,6 +179,22 @@ public sealed class SeatSpaceBooking
 {
     public string id, seatId, startAt, endAt, checkInDeadline, checkedInAt, status;
 }
+
+[Serializable]
+public sealed class SeatNavigationRoute
+{
+    public int floorNumber;
+    public string layoutVersion, tableId, tableLabel, seatId, startLabel;
+    public NavigationPoint destination;
+    public NavigationPoint[] points;
+    public NavigationStep[] steps;
+}
+
+[Serializable]
+public sealed class NavigationPoint { public float x, z; }
+
+[Serializable]
+public sealed class NavigationStep { public string instruction; public float distance, turnDegrees; }
 
 [Serializable]
 public sealed class ApiErrorResponse

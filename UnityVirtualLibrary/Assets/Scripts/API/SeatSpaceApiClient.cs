@@ -15,18 +15,29 @@ public sealed class SeatSpaceApiClient : MonoBehaviour
     public event Action<string> MessageChanged;
     public event Action<string> BookingCompleted;
     public event Action<SeatSpaceBooking[]> BookingsLoaded;
+    public event Action<SeatNavigationRoute> RouteLoaded;
+    public event Action LayoutConnectionLost;
 
     private bool loadingLayout;
     private bool loadingAvailability;
     private bool bookingInProgress;
     private bool accountRequestInProgress;
+    private bool checkingLayoutVersion;
+    private int floorNumber = 3;
     private string sessionCookie = "";
+    private bool availabilityRequestPending;
+    private int availabilityRequestVersion;
     public DateTimeOffset AvailabilityStartAt { get; private set; }
     public DateTimeOffset AvailabilityEndAt { get; private set; }
     private bool hasRequestedAvailabilityWindow;
+    private readonly Dictionary<int, long> appliedLayoutVersions = new Dictionary<int, long>();
+    private readonly Dictionary<int, long> attemptedLayoutVersions = new Dictionary<int, long>();
+    private readonly Dictionary<int, LibraryLayoutDocument> liveLayouts = new Dictionary<int, LibraryLayoutDocument>();
+    private const float LayoutVersionPollSeconds = 20f;
     public SeatSpaceUser CurrentUser { get; private set; }
     public SeatSpaceBooking[] MyBookings { get; private set; } = new SeatSpaceBooking[0];
     public bool IsAuthenticated => CurrentUser != null;
+    public int FloorNumber => floorNumber;
     public bool IsBusy => loadingLayout || loadingAvailability || bookingInProgress || accountRequestInProgress;
 
     private string ApiRoot
@@ -42,7 +53,45 @@ public sealed class SeatSpaceApiClient : MonoBehaviour
 
     public void LoadLayout()
     {
-        if (!loadingLayout) StartCoroutine(GetLayout());
+        if (!loadingLayout) StartCoroutine(GetLayout(floorNumber));
+    }
+
+    public void LoadRoute(string bookingId, string start = "entrance")
+    {
+        if (!string.IsNullOrWhiteSpace(bookingId)) StartCoroutine(GetRoute(bookingId, start));
+    }
+
+    private IEnumerator GetRoute(string bookingId, string start)
+    {
+        using (var request = UnityWebRequest.Get(ApiRoot + "/navigation/bookings/" + Uri.EscapeDataString(bookingId) + "?start=" + Uri.EscapeDataString(start)))
+        {
+            AttachSession(request);
+            request.timeout = 20;
+            yield return request.SendWebRequest();
+            if (request.result != UnityWebRequest.Result.Success) { MessageChanged?.Invoke(ErrorMessage(request)); yield break; }
+            SeatNavigationRoute route = null;
+            try { route = JsonUtility.FromJson<SeatNavigationRoute>(request.downloadHandler.text); }
+            catch (Exception error) { MessageChanged?.Invoke("Could not read the route: " + error.Message); }
+            if (route != null && route.points != null && route.points.Length > 0) RouteLoaded?.Invoke(route);
+        }
+    }
+
+    private void Start()
+    {
+        StartCoroutine(PollLayoutVersions());
+    }
+
+    private void OnApplicationFocus(bool hasFocus)
+    {
+        if (hasFocus && isActiveAndEnabled && !checkingLayoutVersion)
+            StartCoroutine(CheckLayoutVersion(floorNumber));
+    }
+
+    public void SetFloor(int nextFloor)
+    {
+        if ((nextFloor != 3 && nextFloor != 4) || floorNumber == nextFloor) return;
+        floorNumber = nextFloor;
+        LoadLayout();
     }
 
     public void RefreshAvailability()
@@ -58,11 +107,19 @@ public sealed class SeatSpaceApiClient : MonoBehaviour
 
     public void RefreshAvailability(DateTimeOffset startAt, DateTimeOffset endAt)
     {
-        if (loadingAvailability || endAt <= startAt || endAt - startAt > TimeSpan.FromHours(4)) return;
+        if (endAt <= startAt || endAt - startAt > TimeSpan.FromHours(4)) return;
         AvailabilityStartAt = startAt;
         AvailabilityEndAt = endAt;
         hasRequestedAvailabilityWindow = true;
-        StartCoroutine(GetAvailability(startAt, endAt));
+        availabilityRequestVersion++;
+        if (loadingAvailability)
+        {
+            // Keep the most recently selected range and send it as soon as the
+            // in-flight request finishes instead of silently dropping it.
+            availabilityRequestPending = true;
+            return;
+        }
+        StartCoroutine(GetAvailability(floorNumber, startAt, endAt, availabilityRequestVersion));
     }
 
     public void BookSeat(string seatId, DateTimeOffset startAt, DateTimeOffset endAt)
@@ -231,11 +288,11 @@ public sealed class SeatSpaceApiClient : MonoBehaviour
         if (IsAuthenticated) { LoadMyBookings(); RefreshAvailability(); }
     }
 
-    private IEnumerator GetLayout()
+    private IEnumerator GetLayout(int requestedFloor)
     {
         loadingLayout = true;
         string apiProblem = "";
-        using (var request = UnityWebRequest.Get(ApiRoot + "/floors/3/layout"))
+        using (var request = UnityWebRequest.Get(ApiRoot + "/floors/" + requestedFloor + "/layout"))
         {
             request.timeout = 15;
             yield return request.SendWebRequest();
@@ -244,24 +301,44 @@ public sealed class SeatSpaceApiClient : MonoBehaviour
                 try
                 {
                     var databaseLayout = JsonUtility.FromJson<LibraryLayoutDocument>(request.downloadHandler.text);
-                    ValidateLayout(databaseLayout);
+                    ValidateLayout(databaseLayout, requestedFloor);
+                    if (requestedFloor != floorNumber) { loadingLayout = false; LoadLayout(); yield break; }
+                    if (TryReadLayoutVersion(databaseLayout.layoutVersion, out var loadedVersion))
+                    {
+                        appliedLayoutVersions[requestedFloor] = loadedVersion;
+                        attemptedLayoutVersions[requestedFloor] = loadedVersion;
+                    }
+                    liveLayouts[requestedFloor] = databaseLayout;
                     loadingLayout = false;
                     LayoutLoaded?.Invoke(databaseLayout);
-                    MessageChanged?.Invoke("Third-floor layout loaded from PostgreSQL through the SeatSpace API.");
+                    MessageChanged?.Invoke(requestedFloor + "th-floor layout loaded from PostgreSQL through the SeatSpace API.");
                     yield break;
                 }
                 catch (Exception error)
                 {
+                    attemptedLayoutVersions.Remove(requestedFloor);
                     apiProblem = "The layout API returned invalid data: " + error.Message;
                 }
             }
             else
             {
+                attemptedLayoutVersions.Remove(requestedFloor);
                 apiProblem = ErrorMessage(request);
             }
         }
 
-        using (var localRequest = UnityWebRequest.Get(Application.streamingAssetsPath + "/seatspace-floor3.json"))
+        // Never replace an API-confirmed layout with the older bundled export
+        // when a refresh fails. Retain the latest server snapshot in this session.
+        if (requestedFloor == floorNumber && liveLayouts.TryGetValue(requestedFloor, out var cachedLayout))
+        {
+            loadingLayout = false;
+            attemptedLayoutVersions.Remove(requestedFloor);
+            LayoutLoaded?.Invoke(cachedLayout);
+            MessageChanged?.Invoke(apiProblem + " Showing the last verified layout. Live availability requires the API.");
+            yield break;
+        }
+
+        using (var localRequest = UnityWebRequest.Get(Application.streamingAssetsPath + "/seatspace-floor" + requestedFloor + ".json"))
         {
             localRequest.timeout = 15;
             yield return localRequest.SendWebRequest();
@@ -270,10 +347,13 @@ public sealed class SeatSpaceApiClient : MonoBehaviour
                 try
                 {
                     var savedLayout = JsonUtility.FromJson<LibraryLayoutDocument>(localRequest.downloadHandler.text);
-                    ValidateLayout(savedLayout);
+                    ValidateLayout(savedLayout, requestedFloor);
+                    if (requestedFloor != floorNumber) { loadingLayout = false; LoadLayout(); yield break; }
                     loadingLayout = false;
+                    // Retry this version on the next poll if the API layout fetch failed.
+                    attemptedLayoutVersions.Remove(requestedFloor);
                     LayoutLoaded?.Invoke(savedLayout);
-                    MessageChanged?.Invoke(apiProblem + " Displaying the saved third-floor layout; live seat actions require the API.");
+                    MessageChanged?.Invoke(apiProblem + " Displaying the saved " + requestedFloor + "th-floor layout; live seat actions require the API.");
                 }
                 catch (Exception error)
                 {
@@ -286,12 +366,66 @@ public sealed class SeatSpaceApiClient : MonoBehaviour
             }
         }
         loadingLayout = false;
+        if (requestedFloor != floorNumber) LoadLayout();
     }
 
-    private static void ValidateLayout(LibraryLayoutDocument document)
+    private IEnumerator PollLayoutVersions()
     {
-        if (document == null || document.floorNumber != 3 || document.layout == null || document.tables == null || document.tables.Length == 0)
-            throw new InvalidOperationException("The response does not contain the third-floor layout.");
+        // Allow the initial layout request to finish before checking its version.
+        yield return new WaitForSecondsRealtime(10f);
+        while (isActiveAndEnabled)
+        {
+            if (!checkingLayoutVersion)
+                yield return CheckLayoutVersion(floorNumber);
+            yield return new WaitForSecondsRealtime(LayoutVersionPollSeconds);
+        }
+    }
+
+    private IEnumerator CheckLayoutVersion(int requestedFloor)
+    {
+        if (checkingLayoutVersion) yield break;
+        checkingLayoutVersion = true;
+        using (var request = UnityWebRequest.Get(ApiRoot + "/floors/" + requestedFloor + "/layout/version"))
+        {
+            request.timeout = 12;
+            yield return request.SendWebRequest();
+            if (request.result != UnityWebRequest.Result.Success && requestedFloor == floorNumber)
+                LayoutConnectionLost?.Invoke();
+            if (request.result == UnityWebRequest.Result.Success && requestedFloor == floorNumber)
+            {
+                try
+                {
+                    var response = JsonUtility.FromJson<LibraryLayoutVersionResponse>(request.downloadHandler.text);
+                    if (response != null && response.floorNumber == requestedFloor &&
+                        TryReadLayoutVersion(response.layoutVersion, out var remoteVersion))
+                    {
+                        var needsLoad = !appliedLayoutVersions.TryGetValue(requestedFloor, out var appliedVersion) || appliedVersion != remoteVersion;
+                        var alreadyTried = attemptedLayoutVersions.TryGetValue(requestedFloor, out var attemptedVersion) && attemptedVersion == remoteVersion;
+                        if (needsLoad && !alreadyTried && !loadingLayout)
+                        {
+                            attemptedLayoutVersions[requestedFloor] = remoteVersion;
+                            StartCoroutine(GetLayout(requestedFloor));
+                        }
+                    }
+                }
+                catch (Exception error)
+                {
+                    Debug.LogWarning("SeatSpace could not read the layout version response: " + error.Message, this);
+                }
+            }
+        }
+        checkingLayoutVersion = false;
+    }
+
+    private static bool TryReadLayoutVersion(string value, out long version)
+    {
+        return long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out version) && version >= 0;
+    }
+
+    private static void ValidateLayout(LibraryLayoutDocument document, int expectedFloor)
+    {
+        if (document == null || document.floorNumber != expectedFloor || document.layout == null || document.tables == null || document.tables.Length == 0)
+            throw new InvalidOperationException("The response does not contain the requested floor layout.");
 
         var ids = new HashSet<string>();
         foreach (var table in document.tables)
@@ -304,38 +438,46 @@ public sealed class SeatSpaceApiClient : MonoBehaviour
         }
     }
 
-    private IEnumerator GetAvailability(DateTimeOffset start, DateTimeOffset end)
+    private IEnumerator GetAvailability(int requestedFloor, DateTimeOffset start, DateTimeOffset end, int requestVersion)
     {
         loadingAvailability = true;
         var startText = Uri.EscapeDataString(start.ToString("o", CultureInfo.InvariantCulture));
         var endText = Uri.EscapeDataString(end.ToString("o", CultureInfo.InvariantCulture));
-        var url = ApiRoot + "/floors/3/availability?startAt=" + startText + "&endAt=" + endText;
+        var url = ApiRoot + "/floors/" + requestedFloor + "/availability?startAt=" + startText + "&endAt=" + endText;
         using (var request = UnityWebRequest.Get(url))
         {
             request.timeout = 15;
             yield return request.SendWebRequest();
-            if (request.result == UnityWebRequest.Result.Success)
+            var isCurrentRequest = requestVersion == availabilityRequestVersion && requestedFloor == floorNumber;
+            if (request.result == UnityWebRequest.Result.Success && isCurrentRequest)
             {
                 try
                 {
                     var response = JsonUtility.FromJson<SeatAvailabilityResponse>(request.downloadHandler.text);
-                    if (response == null || response.floorNumber != 3 || response.seats == null)
+                    if (response == null || response.floorNumber != requestedFloor || response.seats == null)
                         throw new InvalidOperationException("The API returned invalid seat availability.");
-                    loadingAvailability = false;
-                    AvailabilityLoaded?.Invoke(response.seats);
-                    MessageChanged?.Invoke("Seat availability is current for the selected date and time.");
+                    if (requestedFloor == floorNumber)
+                    {
+                        AvailabilityLoaded?.Invoke(response.seats);
+                        MessageChanged?.Invoke("Seat availability is current for the selected date and time.");
+                    }
                 }
                 catch (Exception error)
                 {
                     MessageChanged?.Invoke("Could not read seat availability: " + error.Message);
                 }
             }
-            else
+            else if (request.result != UnityWebRequest.Result.Success && isCurrentRequest)
             {
                 MessageChanged?.Invoke(ErrorMessage(request));
             }
         }
         loadingAvailability = false;
+        if (availabilityRequestPending)
+        {
+            availabilityRequestPending = false;
+            StartCoroutine(GetAvailability(floorNumber, AvailabilityStartAt, AvailabilityEndAt, availabilityRequestVersion));
+        }
     }
 
     private IEnumerator CreateBooking(string seatId, DateTimeOffset start, DateTimeOffset end)

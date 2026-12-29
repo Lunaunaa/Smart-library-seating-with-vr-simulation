@@ -29,10 +29,13 @@ function Test-Http($url) {
   try { $r = Invoke-WebRequest -Uri $url -TimeoutSec 3 -UseBasicParsing; return [int]$r.StatusCode -eq 200 }
   catch { return $false }
 }
-function Start-IfMissing($label, $port, $url, $entry, $extraArgs) {
-  if (Test-Http $url) { Write-Host "$label already responds at $url"; return }
+function Start-IfMissing($label, $port, $url, $entry, $extraArgs, $capabilityUrl = $null) {
+  if ((Test-Http $url) -and (-not $capabilityUrl -or (Test-Http $capabilityUrl))) { Write-Host "$label already responds at $url"; return }
   $listener = Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue | Select-Object -First 1
-  if ($listener) { throw "$label port $port is already occupied, but its health URL did not respond. Close the conflicting app or change the project port." }
+  if ($listener) {
+    if ($capabilityUrl -and (Test-Http $url)) { throw "$label answers health checks, but does not support the current API (expected $capabilityUrl). Run stop_seatspace.bat, then start this project again." }
+    throw "$label port $port is already occupied, but its health URL did not respond. Close the conflicting app or change the project port."
+  }
   $out = Join-Path $logDir "$label.out.log"
   $err = Join-Path $logDir "$label.err.log"
   $process = Start-Process -FilePath $nodePath -ArgumentList (@($entry) + $extraArgs) -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
@@ -46,7 +49,7 @@ function Start-IfMissing($label, $port, $url, $entry, $extraArgs) {
   throw "$label did not become ready. Recent log:`n$tail"
 }
 
-Start-IfMissing 'backend' $apiPort "http://127.0.0.1:$apiPort/api/health" 'server\index.js' @()
+Start-IfMissing 'backend' $apiPort "http://127.0.0.1:$apiPort/api/health" 'server\index.js' @() "http://127.0.0.1:$apiPort/api/floors/4/layout"
 Start-IfMissing 'frontend' $webPort "http://127.0.0.1:$webPort/" 'node_modules\vite\bin\vite.js' @('--host','127.0.0.1','--port',"$webPort",'--strictPort')
 if ($started.Count -gt 0) { $started | ConvertTo-Json | Set-Content -LiteralPath $manifestPath -Encoding UTF8 }
 Write-Host 'SeatSpace is available at http://127.0.0.1:5181/'

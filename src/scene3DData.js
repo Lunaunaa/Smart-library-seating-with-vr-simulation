@@ -54,4 +54,110 @@ const plants=[];
 [620,800].forEach(x=>plants.push({x:sx(x),z:sz(456),scale:.72}));
 const furniture={reception:{pos:[sx(710),sz(446)],size:[156/50,48/50]},sofa:{pos:[sx(883),sz(158)],size:[64/50,125/50]}};
 export const floor3={id:"floor-3",label:"3rd Floor",floorZones,wallSegments,doors,fences,roomLabels,shelves,plants,tables,entrance:{pos:[sx(804),sz(48)],label:"Entrance"},furniture,cameraDefault:{position:[0,20,24],target:[0,0,0]}};
-export function buildSeatState(layoutTables,statuses={},fallback=STATUS.UNAVAILABLE){const state={};for(const t of layoutTables)for(let i=1;i<=t.seats;i++){const id=t.id+"-S"+i;state[id]=statuses[id]??fallback;}return state;}
+export function buildSeatState(layoutTables,statuses={},fallback=STATUS.UNAVAILABLE){const state={};for(const t of layoutTables){const ids=Array.isArray(t.seatRecords)?t.seatRecords.map((seat)=>seat.id):Array.from({length:t.seats},(_,i)=>t.id+"-S"+(i+1));for(const id of ids)state[id]=statuses[id]??fallback;}return state;}
+
+// Reference-derived 4th-floor layout. Pixel coordinates use the attached plan
+// (1536×1024), converted at the same 50 px/metre scale as floor 3.
+const f4x = x => (x - 800) / 50;
+const f4z = y => (y - 500) / 50;
+const f4zone = (id, x1, y1, x2, y2, color = "#fff3d9") => ({
+  id, x: (f4x(x1) + f4x(x2)) / 2, z: (f4z(y1) + f4z(y2)) / 2,
+  w: (x2 - x1) / 50, d: (y2 - y1) / 50, color,
+});
+const f4wall = (x1, y1, x2, y2) => ({ x1: f4x(x1), z1: f4z(y1), x2: f4x(x2), z2: f4z(y2) });
+function f4Table(id, label, x, y, w, d, chairPoints, { outdoor = false, round = false, displayTable = true } = {}) {
+  const pos = [f4x(x), f4z(y)];
+  const chairPositions = chairPoints.map(([cx, cy, rotation]) => [f4x(cx) - pos[0], f4z(cy) - pos[1], rotation]);
+  return { id, label, seats: chairPositions.length, pos, size: [w / 100, d / 100], outdoor, round, displayTable, chairPositions };
+}
+const upperSeats = [
+  ...Array.from({ length: 12 }, (_, i) => [580 + i * 48, 35, 0]),
+  ...Array.from({ length: 11 }, (_, i) => [580 + i * 53, 302, Math.PI]),
+  ...Array.from({ length: 4 }, (_, i) => [514, 102 + i * 45, -Math.PI / 2]),
+  ...Array.from({ length: 4 }, (_, i) => [1122, 102 + i * 45, Math.PI / 2]),
+];
+const fourChairSide = (cx, cy, side = 1) => [
+  [cx - side * 48, cy - 19, -Math.PI / 2], [cx - side * 48, cy + 19, -Math.PI / 2],
+  [cx + side * 48, cy - 19, Math.PI / 2], [cx + side * 48, cy + 19, Math.PI / 2],
+];
+const sixChairLong = (cx, cy) => [
+  ...Array.from({ length: 3 }, (_, i) => [cx - 28, cy - 40 + i * 40, -Math.PI / 2]),
+  ...Array.from({ length: 3 }, (_, i) => [cx + 28, cy - 40 + i * 40, Math.PI / 2]),
+];
+const fourChairRound = (cx, cy) => [[cx, cy - 43, 0], [cx + 43, cy, Math.PI / 2], [cx, cy + 43, Math.PI], [cx - 43, cy, -Math.PI / 2]];
+
+const floor4Zones = [
+  f4zone("upper-study", 484, 4, 1203, 337),
+  f4zone("main-library", 263, 338, 1038, 911),
+  f4zone("east-passage", 1038, 451, 1238, 842),
+  f4zone("bag-area", 125, 349, 275, 606),
+  // The labeled Glass Room occupies the lower-right enclosed room; the room
+  // with the visible T table above it remains part of the library layout.
+  f4zone("hod-office", 1238, 738, 1490, 839, "#e9f5f4"),
+  f4zone("washroom", 1010, 842, 1490, 927, "#eee9e1"),
+];
+const floor4Walls = [
+  // Upper study perimeter, including the opening toward the main library.
+  f4wall(502, 4, 1170, 4), f4wall(1170, 4, 1201, 23), f4wall(1201, 23, 1201, 315),
+  f4wall(1201, 315, 1174, 337), f4wall(1174, 337, 780, 337), f4wall(685, 337, 500, 337),
+  f4wall(500, 337, 478, 313), f4wall(478, 313, 478, 28), f4wall(478, 28, 502, 4),
+  // Bag room and its rounded lower corner represented by short wall segments.
+  f4wall(125, 349, 180, 349), f4wall(263, 349, 598, 349), f4wall(125, 349, 125, 575),
+  f4wall(125, 575, 146, 603), f4wall(146, 603, 226, 603), f4wall(226, 603, 255, 585), f4wall(255, 585, 275, 554),
+  // Two offices below the upper room.
+  f4wall(268, 351, 426, 351), f4wall(426, 351, 426, 451), f4wall(268, 451, 301, 451), f4wall(354, 451, 426, 451),
+  f4wall(444, 351, 598, 351), f4wall(444, 351, 444, 451), f4wall(444, 451, 476, 451), f4wall(529, 451, 598, 451), f4wall(598, 351, 598, 451),
+  // Main library right-side partitions, HOD office, and washroom.
+  f4wall(829, 339, 829, 447), f4wall(889, 339, 889, 451), f4wall(889, 451, 1038, 451),
+  f4wall(1038, 451, 1202, 451), f4wall(1202, 451, 1202, 583), f4wall(1202, 583, 1238, 583),
+  f4wall(1238, 583, 1238, 839), f4wall(1238, 839, 1490, 839), f4wall(1490, 839, 1490, 504),
+  f4wall(1490, 504, 1270, 504), f4wall(1270, 504, 1242, 526), f4wall(1242, 526, 1242, 716),
+  f4wall(1242, 716, 1265, 738), f4wall(1265, 738, 1490, 738),
+  f4wall(1010, 842, 1043, 842), f4wall(1100, 842, 1490, 842), f4wall(1010, 842, 1010, 912),
+  f4wall(1010, 912, 1030, 927), f4wall(1030, 927, 1490, 927),
+  // Entrance opening at the south edge.
+  f4wall(263, 911, 646, 911), f4wall(773, 911, 934, 911), f4wall(934, 911, 980, 927),
+];
+const floor4Doors = [
+  { id: "floor4-main-entry", x: f4x(710), z: f4z(338), width: 1.15, rotation: 0 },
+  { id: "floor4-bag", x: f4x(264), z: f4z(478), width: 0.9, rotation: Math.PI / 2 },
+  { id: "floor4-office-1", x: f4x(328), z: f4z(451), width: 0.9, rotation: Math.PI },
+  { id: "floor4-office-2", x: f4x(502), z: f4z(451), width: 0.9, rotation: Math.PI },
+  { id: "floor4-hod", x: f4x(1242), z: f4z(640), width: 0.95, rotation: Math.PI / 2 },
+  { id: "floor4-washroom", x: f4x(1070), z: f4z(842), width: 0.9, rotation: 0 },
+];
+const floor4Plants = [[526,36],[1126,36],[520,286],[1124,286],[623,356],[801,356],[313,551],[318,645],[319,727],[622,587],[798,587],[622,868],[800,868],[1275,543],[1448,543],[1446,710]].map(([x,y]) => ({ x:f4x(x), z:f4z(y), scale:0.8 }));
+const floor4Shelves = [
+  { x:f4x(543), z:f4z(644), w:1.42, d:4.25 }, // freestanding central shelving
+  { x:f4x(157), z:f4z(478), w:0.34, d:2.7 }, // bag-area storage
+  { x:f4x(578), z:f4z(33), w:11.8, d:0.3 }, // upper room perimeter ledge
+];
+const floor4Tables = [
+  f4Table("F4-UPPER-1", "", 688, 125, 95, 126, [[642,80,-Math.PI/2],[642,123,-Math.PI/2],[642,166,-Math.PI/2],[734,80,Math.PI/2],[734,123,Math.PI/2],[734,166,Math.PI/2]]),
+  f4Table("F4-UPPER-2", "", 688, 242, 95, 91, [[642,210,-Math.PI/2],[642,242,-Math.PI/2],[642,274,-Math.PI/2],[734,210,Math.PI/2],[734,242,Math.PI/2],[734,274,Math.PI/2]]),
+  f4Table("F4-UPPER-3", "", 950, 125, 95, 126, [[904,80,-Math.PI/2],[904,123,-Math.PI/2],[904,166,-Math.PI/2],[996,80,Math.PI/2],[996,123,Math.PI/2],[996,166,Math.PI/2]]),
+  f4Table("F4-UPPER-4", "", 950, 242, 95, 91, [[904,210,-Math.PI/2],[904,242,-Math.PI/2],[904,274,-Math.PI/2],[996,210,Math.PI/2],[996,242,Math.PI/2],[996,274,Math.PI/2]]),
+  f4Table("F4-PERIMETER", "", 800, 170, 0, 0, upperSeats, { displayTable:false }),
+  f4Table("F4-OPEN-1", "", 402, 569, 72, 116, sixChairLong(402, 569)),
+  f4Table("F4-OPEN-2", "", 402, 692, 72, 116, sixChairLong(402, 692)),
+  f4Table("F4-ROUND-1", "", 711, 445, 44, 44, fourChairRound(711, 445), { round:true }),
+  f4Table("F4-ROUND-2", "", 711, 569, 44, 44, fourChairRound(711, 569), { round:true }),
+  ...[485, 565, 646, 725, 801].map((y, i) => f4Table(`F4-T${i + 1}`, "T", 1122, y, 58, 62, fourChairSide(1122, y), { displayTable:true })),
+];
+export const floor4 = {
+  id:"floor-4", label:"4th Floor", floorZones:floor4Zones, wallSegments:floor4Walls,
+  doors:floor4Doors, fences:[], roomLabels:[
+    { id:"bag", label:"Bag Area", x:f4x(201), z:f4z(477), color:"#1737b5" },
+    { id:"office-1", label:"Office", x:f4x(350), z:f4z(405), color:"#1737b5" },
+    { id:"office-2", label:"Office", x:f4x(520), z:f4z(405), color:"#1737b5" },
+    { id:"hod", label:"Librarian / Library\nHOD Office", x:f4x(1365), z:f4z(779), color:"#1737b5" },
+    { id:"washroom", label:"Washroom", x:f4x(1250), z:f4z(886), color:"#1737b5" },
+  ], shelves:floor4Shelves, plants:floor4Plants, tables:floor4Tables,
+  entrance:{ pos:[f4x(710), f4z(925)], label:"Entrance" },
+  furniture:{
+    reception:{ pos:[f4x(925),f4z(478)], size:[4.7,1.1] }, sofa:null,
+    screen:{ pos:[f4x(1155),f4z(160)], size:[1.25,3.2] },
+  },
+  cameraDefault:{ position:[0,22,28], target:[0,0,0] }, fitBounds:[30,21],
+  designNotes:"Reference-derived proportions. Physical table labels and measured dimensions are not supplied in the image; F4 codes are stable internal IDs, and table counts are inferred from visible furniture silhouettes.",
+};

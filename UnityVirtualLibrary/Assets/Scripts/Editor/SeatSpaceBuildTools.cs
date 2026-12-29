@@ -14,6 +14,22 @@ public static class SeatSpaceBuildTools
         Build(BuildTarget.WebGL, Path.Combine(RepositoryRoot, "public", "unity"));
     }
 
+    [MenuItem("SeatSpace/Build WebGL to Staging")]
+    public static void BuildWebGLToStaging()
+    {
+        // Keep an incomplete build away from the website's currently served bundle.
+        Build(BuildTarget.WebGL, Path.Combine(RepositoryRoot, "tmp", "UnityWebGLStaging"));
+    }
+
+    [MenuItem("SeatSpace/Build navigation WebGL staging")]
+    public static void BuildNavigationWebGL()
+    {
+        var output = Path.Combine(RepositoryRoot, "tmp", "UnityWebGLNavigationStaging");
+        if (Directory.Exists(output) && Directory.GetFileSystemEntries(output).Length != 0)
+            throw new System.InvalidOperationException("Navigation staging already exists. Preserve it and choose a new output path before building.");
+        Build(BuildTarget.WebGL, output);
+    }
+
     [MenuItem("SeatSpace/Build Windows desktop demo")]
     public static void BuildWindowsDemo()
     {

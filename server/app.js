@@ -10,6 +10,10 @@ import pool, { withTransaction } from "./db.js";
 import { mongoHealth, writeActivity } from "./events.js";
 import { bookingSchema, bookingWindowError, loginRequestSchema, rvceEmailSchema, usnSchema } from "./validation.js";
 import { checkInDecision, configuredCheckInGrace } from "./lifecycle.js";
+import { registerLayoutAdminRoutes } from "./layout-admin.js";
+import { isAdministrator, verifyGoogleCredential } from "./google-auth.js";
+import { navigationStarts, planRoute } from "./navigation.js";
+import { registerAssistant } from "./assistant.js";
 
 const app = express();
 const sessionCookie = "seatspace_session";
@@ -82,18 +86,15 @@ function checkInGraceMinutes() {
   return configuredCheckInGrace(process.env.CHECK_IN_GRACE_MINUTES);
 }
 
-function isAdministrator(email) {
-  const configured = (process.env.ADMIN_EMAILS || "")
-    .split(",").map((value) => value.trim().toLowerCase()).filter(Boolean);
-  return configured.includes(String(email || "").toLowerCase());
-}
-
 function requireAdministrator(req, res, next) {
   if (!isAdministrator(req.user?.email)) {
     return res.status(403).json({ error: "This account is not configured for SeatSpace administration." });
   }
   return next();
 }
+
+registerLayoutAdminRoutes(app, { pool, withTransaction, requireUser, requireAdministrator });
+registerAssistant(app, { pool, requireUser, requireAdministrator });
 
 export async function expireBookings() {
   const result = await pool.query(
@@ -132,6 +133,7 @@ app.get("/api/health", async (_req, res) => {
 
 app.post("/api/auth/register", async (req, res) => {
   const input = signupSchema.parse(req.body);
+  if (isAdministrator(input.email)) return res.status(403).json({ error: "This address is reserved for administrator sign-in." });
   const passwordHash = await bcrypt.hash(input.password, 12);
   try {
     const result = await pool.query(
@@ -156,7 +158,9 @@ app.post("/api/auth/login", async (req, res) => {
     [input.loginId.includes("@") ? input.loginId : "", input.loginId.includes("@") ? "" : input.loginId],
   );
   const user = result.rows[0];
-  if (!user || !(await bcrypt.compare(input.password, user.password_hash))) {
+  // The Unity password form uses this route as well. Administrator privileges
+  // still come only from the server-side allowlist after password verification.
+  if (!user || !user.password_hash || !(await bcrypt.compare(input.password, user.password_hash))) {
     return res.status(401).json({ error: "Email or password is incorrect." });
   }
   const token = jwt.sign({ sub: user.id }, process.env.JWT_SECRET, { expiresIn: "8h", issuer: "seatspace" });
@@ -165,6 +169,51 @@ app.post("/api/auth/login", async (req, res) => {
   user.isAdmin = isAdministrator(user.email);
   const auditStored = await audit({ action: "auth.login", actorId: user.id, entityType: "user", entityId: user.id });
   res.json({ user, auditStored });
+});
+
+app.post("/api/auth/admin/login", async (req, res) => {
+  const input = z.object({ email: z.string().trim().email().max(254).transform((v) => v.toLowerCase()), password: z.string().min(1).max(128) }).parse(req.body);
+  const result = await pool.query("SELECT id,email,display_name AS \"displayName\",password_hash FROM users WHERE email=$1", [input.email]);
+  const user = result.rows[0];
+  if (!isAdministrator(input.email) || !user?.password_hash || !(await bcrypt.compare(input.password, user.password_hash))) {
+    return res.status(401).json({ error: "Administrator email or password is incorrect." });
+  }
+  res.cookie(sessionCookie, jwt.sign({ sub: user.id }, process.env.JWT_SECRET, { expiresIn: "8h", issuer: "seatspace" }), cookieOptions);
+  delete user.password_hash;
+  await audit({ action: "admin.login", actorId: user.id, entityType: "user", entityId: user.id });
+  res.json({ user: { ...user, isAdmin: true } });
+});
+
+app.get("/api/auth/google/config", (_req, res) => res.json({ clientId: process.env.GOOGLE_CLIENT_ID || null }));
+
+app.post("/api/auth/google", async (req, res) => {
+  const input = z.object({ credential: z.string().min(1).max(12000), usn: z.string().optional() }).parse(req.body);
+  const identity = await verifyGoogleCredential(input.credential);
+  const found = await pool.query("SELECT id,email,display_name AS \"displayName\",google_subject FROM users WHERE google_subject=$1 OR email=$2", [identity.subject, identity.email]);
+  let user = found.rows.find((row) => row.google_subject === identity.subject);
+  if (user && user.email.toLowerCase() !== identity.email) return res.status(409).json({ error: "Your Google email changed. Contact the library to update your account." });
+  if (!user && found.rowCount) return res.status(409).json({ error: "Sign in with your existing password, then link Google in Profile." });
+  if (!user && !input.usn) return res.json({ needsRegistration: true, email: identity.email });
+  if (!user) {
+    const usn = usnSchema.parse(input.usn);
+    const created = await pool.query(`INSERT INTO users (email,usn,display_name,google_subject,password_hash) VALUES ($1,$2,$3,$4,NULL)
+      RETURNING id,email,display_name AS "displayName",google_subject`, [identity.email, usn, identity.name || identity.email.split("@")[0], identity.subject]);
+    user = created.rows[0];
+    await audit({ action: "account.registered", actorId: user.id, entityType: "user", entityId: user.id });
+  }
+  res.cookie(sessionCookie, jwt.sign({ sub: user.id }, process.env.JWT_SECRET, { expiresIn: "8h", issuer: "seatspace" }), cookieOptions);
+  delete user.google_subject;
+  res.json({ user: { ...user, isAdmin: false } });
+});
+
+app.post("/api/auth/google/link", requireUser, async (req, res) => {
+  if (req.user.isAdmin) return res.status(403).json({ error: "Administrators use password sign-in." });
+  const { credential } = z.object({ credential: z.string().min(1).max(12000) }).parse(req.body);
+  const identity = await verifyGoogleCredential(credential);
+  if (identity.email !== req.user.email.toLowerCase()) return res.status(403).json({ error: "Google email must match your SeatSpace account." });
+  const result = await pool.query("UPDATE users SET google_subject=$1,updated_at=now() WHERE id=$2 AND (google_subject IS NULL OR google_subject=$1) RETURNING id", [identity.subject, req.user.id]);
+  if (!result.rowCount) return res.status(409).json({ error: "A different Google account is already linked." });
+  res.json({ message: "Google sign-in linked." });
 });
 
 app.post("/api/auth/logout", async (req, res) => {
@@ -187,18 +236,32 @@ app.patch("/api/profile", requireUser, async (req, res) => {
   res.json({ user: { ...result.rows[0], isAdmin: isAdministrator(result.rows[0].email) } });
 });
 
-app.get("/api/floors/3/layout", async (_req, res) => {
+app.get("/api/floors/:floorNumber/layout/version", async (req, res) => {
+  const floorNumber = Number(req.params.floorNumber);
+  if (![3, 4].includes(floorNumber)) return res.status(404).json({ error: "That library floor is not available." });
   const result = await pool.query(
-    `SELECT f.floor_number AS "floorNumber", f.label, f.layout,
+    `SELECT floor_number AS "floorNumber", layout_version AS "layoutVersion", updated_at AS "updatedAt"
+     FROM library_floors WHERE floor_number=$1`, [floorNumber]);
+  if (!result.rowCount) return res.status(404).json({ error: "That floor has not been configured." });
+  res.json(result.rows[0]);
+});
+
+app.get("/api/floors/:floorNumber/layout", async (req, res) => {
+  const floorNumber = Number(req.params.floorNumber);
+  if (![3, 4].includes(floorNumber)) return res.status(404).json({ error: "That library floor is not available." });
+  const result = await pool.query(
+    `SELECT f.floor_number AS "floorNumber", f.label, f.layout, f.layout_version AS "layoutVersion",
             COALESCE(jsonb_agg(jsonb_build_object(
-              'id', t.id, 'label', t.label, 'seatCount', t.seat_count,
-              'position', t.position, 'dimensions', t.dimensions, 'outdoor', t.outdoor,
-              'seats', (SELECT jsonb_agg(jsonb_build_object('id', s.id, 'number', s.seat_number, 'position', s.position) ORDER BY s.seat_number) FROM seats s WHERE s.table_id = t.id)
-            ) ORDER BY t.id) FILTER (WHERE t.id IS NOT NULL), '[]'::jsonb) AS tables
+              'id', t.id, 'label', t.label, 'seatCount', (SELECT count(*)::int FROM seats sa WHERE sa.table_id=t.id AND sa.is_active),
+              'activeSeatCount', (SELECT count(*)::int FROM seats sa WHERE sa.table_id=t.id AND sa.is_active),
+              'position', t.position, 'dimensions', t.dimensions, 'rotation', t.rotation, 'outdoor', t.outdoor,
+              'seats', (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', s.id, 'number', s.seat_number, 'position', s.position) ORDER BY s.seat_number),'[]'::jsonb) FROM seats s WHERE s.table_id = t.id AND s.is_active)
+            ) ORDER BY t.id) FILTER (WHERE t.id IS NOT NULL AND t.is_active), '[]'::jsonb) AS tables
      FROM library_floors f LEFT JOIN library_tables t ON t.floor_number = f.floor_number
-     WHERE f.floor_number = 3 GROUP BY f.floor_number`,
+     WHERE f.floor_number = $1 GROUP BY f.floor_number`,
+    [floorNumber],
   );
-  if (!result.rowCount) return res.status(503).json({ error: "The third-floor layout has not been seeded. Run npm run db:seed." });
+  if (!result.rowCount) return res.status(503).json({ error: `The ${floorNumber}th-floor layout has not been seeded. Run npm run db:seed.` });
   res.json(result.rows[0]);
 });
 
@@ -307,7 +370,9 @@ app.post("/api/admin/database/refresh-usage", requireUser, requireAdministrator,
   res.json({ refreshed: true, view: "seat_usage_daily", refreshedAt: new Date().toISOString() });
 });
 
-app.get("/api/floors/3/availability", async (req, res) => {
+app.get("/api/floors/:floorNumber/availability", async (req, res) => {
+  const floorNumber = Number(req.params.floorNumber);
+  if (![3, 4].includes(floorNumber)) return res.status(404).json({ error: "That library floor is not available." });
   const range = parseRange(req.query);
   if (!range) return res.status(400).json({ error: "Choose a valid time range of no more than four hours." });
   await expireBookings();
@@ -348,10 +413,10 @@ app.get("/api/floors/3/availability", async (req, res) => {
          AND tstzrange(b.start_at, b.end_at, '[)') && tstzrange($1, $2, '[)')
        ORDER BY b.start_at LIMIT 1
      ) range_booking ON true
-     WHERE t.floor_number = 3 ORDER BY t.id, s.seat_number`,
-    [range.startAt, range.endAt],
+     WHERE t.floor_number = $3 AND t.is_active AND s.is_active ORDER BY t.id, s.seat_number`,
+    [range.startAt, range.endAt, floorNumber],
   );
-  res.json({ floorNumber: 3, startAt: range.startAt, endAt: range.endAt, seats: result.rows });
+  res.json({ floorNumber, startAt: range.startAt, endAt: range.endAt, seats: result.rows });
 });
 
 app.post("/api/bookings", requireUser, async (req, res) => {
@@ -365,14 +430,37 @@ app.post("/api/bookings", requireUser, async (req, res) => {
   const deadline = new Date(startAt.getTime() + checkInGraceMinutes() * 60_000);
   try {
     const booking = await withTransaction(async (client) => {
+      // Serialize this student's booking attempts, including different seats.
+      // The exclusion constraint added in migration 007 is the database-level
+      // safeguard for other writers and the final authority under concurrency.
+      await client.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        ["seatspace-user:" + req.user.id],
+      );
+      const studentConflict = await client.query(
+        "SELECT 1 FROM bookings WHERE user_id = $1 AND status = 'confirmed' AND start_at < $3 AND end_at > $2 LIMIT 1",
+        [req.user.id, startAt, endAt],
+      );
+      if (studentConflict.rowCount) {
+        const error = new Error("You already have a seat booked during this time. Please cancel your existing booking or choose a different time.");
+        error.code = "STUDENT_BOOKING_OVERLAP";
+        throw error;
+      }
+
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [input.seatId]);
       const seat = await client.query(
-        "SELECT id FROM seats WHERE id = $1 AND EXISTS (SELECT 1 FROM library_tables WHERE id = seats.table_id AND floor_number = 3)",
+        "SELECT t.id FROM seats s JOIN library_tables t ON t.id=s.table_id WHERE s.id=$1 AND s.is_active AND t.is_active AND t.floor_number IN (3,4) FOR UPDATE OF t",
         [input.seatId],
       );
       if (!seat.rowCount) {
-        const error = new Error("That seat does not exist on the third floor.");
+        const error = new Error("That seat does not exist on an enabled library floor.");
         error.status = 404;
+        throw error;
+      }
+      const lockedSeat = await client.query("SELECT id FROM seats WHERE id=$1 AND is_active FOR UPDATE", [input.seatId]);
+      if (!lockedSeat.rowCount) {
+        const error = new Error("That seat is no longer active. Refresh the floor plan and choose another seat.");
+        error.status = 409;
         throw error;
       }
       const unavailable = await client.query(
@@ -397,15 +485,48 @@ app.post("/api/bookings", requireUser, async (req, res) => {
     const auditStored = await audit({ action: "booking.created", actorId: req.user.id, entityType: "booking", entityId: booking.id, metadata: { seatId: booking.seatId } });
     res.status(201).json({ booking, auditStored });
   } catch (error) {
+    if (error.code === "STUDENT_BOOKING_OVERLAP" || error.constraint === "booking_user_no_overlap") {
+      return res.status(409).json({
+        error: "You already have a seat booked during this time. Please cancel your existing booking or choose a different time.",
+        code: "STUDENT_BOOKING_OVERLAP",
+      });
+    }
     if (error.code === "23P01") return res.status(409).json({ error: "That seat has just been booked for an overlapping time." });
     throw error;
   }
 });
 
+app.get("/api/navigation/bookings/:id", requireUser, async (req, res) => {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.params.id))
+    return res.status(400).json({ error: "Invalid booking ID." });
+  const booking = await pool.query(`SELECT b.seat_id,t.floor_number FROM bookings b
+    JOIN seats s ON s.id=b.seat_id JOIN library_tables t ON t.id=s.table_id
+    WHERE b.id=$1 AND b.user_id=$2 AND b.status='confirmed' AND b.end_at>now() AND s.is_active AND t.is_active`, [req.params.id, req.user.id]);
+  if (!booking.rowCount) return res.status(404).json({ error: "No active booking was found for this account." });
+  const floor = Number(booking.rows[0].floor_number);
+  if (req.query.startFloor && Number(req.query.startFloor) !== floor)
+    return res.status(422).json({ error: "No verified connection between floors is recorded. Start at the destination floor's entrance." });
+  const snapshot = await pool.query(`SELECT f.layout,f.layout_version,
+    COALESCE((SELECT jsonb_agg(jsonb_build_object('id',t.id,'label',t.label,'position',t.position,'dimensions',t.dimensions,'rotation',t.rotation,
+      'seats',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',s.id,'position',s.position)) FROM seats s WHERE s.table_id=t.id AND s.is_active),'[]'::jsonb)))
+      FROM library_tables t WHERE t.floor_number=f.floor_number AND t.is_active),'[]'::jsonb) AS tables
+    FROM library_floors f WHERE f.floor_number=$1`, [floor]);
+  if (!snapshot.rowCount) return res.status(404).json({ error: "Floor layout not found." });
+  const row = snapshot.rows[0];
+  const starts = navigationStarts(row.layout, row.tables);
+  if (req.query.listStarts === "1") return res.json({ floorNumber: floor, layoutVersion: String(row.layout_version), starts });
+  const start = starts.find((item) => item.id === (req.query.start || "entrance"));
+  if (!start) return res.status(422).json({ error: "Choose a current mapped starting point." });
+  const route = planRoute(row.layout, row.tables, booking.rows[0].seat_id, start.id === "entrance" ? null : start.position);
+  if (!route) return res.status(422).json({ error: "No clear route can be calculated from this starting point. Choose another mapped point or ask library staff." });
+  res.json({ ...route, floorNumber: floor, layoutVersion: String(row.layout_version), startLabel: start.label });
+});
+
 app.get("/api/bookings/mine", requireUser, async (req, res) => {
   await expireBookings();
   const result = await pool.query(
-    `SELECT b.id, b.seat_id AS "seatId", s.table_id AS "tableId", b.start_at AS "startAt", b.end_at AS "endAt",
+    `SELECT b.id, b.seat_id AS "seatId", COALESCE(b.booked_table_id,s.table_id) AS "tableId",
+       b.booked_floor_number AS "floorNumber", b.booked_table_label AS "tableLabel", b.start_at AS "startAt", b.end_at AS "endAt",
        b.check_in_deadline AS "checkInDeadline", b.checked_in_at AS "checkedInAt", b.checked_out_at AS "checkedOutAt", b.status
      FROM bookings b JOIN seats s ON s.id = b.seat_id
      WHERE b.user_id = $1 ORDER BY b.start_at DESC LIMIT 100`,
@@ -494,6 +615,8 @@ app.use((_req, res) => res.status(404).json({ error: "That endpoint was not foun
 
 app.use((error, _req, res, _next) => {
   if (error instanceof z.ZodError) return res.status(400).json({ error: "Please check the submitted information.", fields: error.issues.map((issue) => ({ field: issue.path.join("."), message: issue.message })) });
+  if (error.status && /^[A-Z][A-Z0-9_]+$/.test(error.code || "")) return res.status(error.status).json({ error: error.message, code: error.code });
+  if (error.code === "23505") return res.status(409).json({ error: "That identifier or seat number is already in use." });
   if (error.code === "23503") return res.status(404).json({ error: "The requested seat or account could not be found." });
   console.error("API request failed:", error.message);
   return res.status(error.status || 500).json({ error: error.status ? error.message : "The request could not be completed. Please try again." });

@@ -42,10 +42,6 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 .start-button:hover { filter: brightness(1.06); transform: translateY(-1px); }
 .hero .secondary-button { border-color: #789188; color: #f2f3e8; }
 .hero .secondary-button:hover { background: #285344; }
-.hero-note { width: min(290px, 30%); display: grid; gap: 14px; padding: 24px; border: 1px solid #557267; border-radius: 14px; background: #1b4438; box-shadow: 0 18px 50px #071e1733; }
-.hero-note-kicker { color: var(--gold); font-size: 10px; font-weight: 800; letter-spacing: 2px; }
-.hero-note strong { font-size: 21px; line-height: 1.25; }
-.hero-note span:last-child { color: #d2dfd5; font-size: 13px; line-height: 1.7; }
 
 .welcome-message { max-width: 1120px; margin: 28px auto 0; padding: 22px 26px; display: flex; align-items: center; justify-content: space-between; gap: 20px; background: white; border: 1px solid #e3e5d9; border-left: 4px solid var(--gold); border-radius: 12px; box-shadow: 0 8px 28px #223d2c0b; }
 .welcome-message h2 { margin: 8px 0; font-size: 22px; }
@@ -71,7 +67,6 @@ footer strong { color: var(--forest); font-size: 14px; }
   .navbar-actions { width: 100%; }
   .navbar-actions button { flex: 1; }
   .hero { min-height: auto; align-items: flex-start; flex-direction: column; gap: 30px; padding: 55px 6%; }
-  .hero-note { width: min(100%, 440px); }
   .features { grid-template-columns: 1fr; padding: 24px 6%; }
   .feature-card { min-height: auto; }
   .how-it-works { grid-template-columns: 1fr; gap: 24px; padding: 38px 6%; }

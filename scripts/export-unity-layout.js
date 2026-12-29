@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { floor3 } from "../src/scene3DData.js";
+import { floor3, floor4 } from "../src/scene3DData.js";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -10,21 +10,23 @@ const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
  * consumed by Unity. The JavaScript map remains the editable source of truth;
  * this file is a generated export and should not be hand-edited.
  */
-export function createUnityLayout() {
+export function createUnityLayout(floor = floor3, floorNumber = Number(floor.id.at(-1))) {
   const layout = {
-    zones: floor3.floorZones,
-    walls: floor3.wallSegments,
-    doors: floor3.doors,
-    patioBoundaries: floor3.fences,
-    roomLabels: floor3.roomLabels,
-    shelves: floor3.shelves,
-    plants: floor3.plants,
-    entrance: floor3.entrance,
-    furniture: floor3.furniture,
-    cameraDefault: floor3.cameraDefault,
+    zones: floor.floorZones,
+    walls: floor.wallSegments,
+    doors: floor.doors,
+    patioBoundaries: floor.fences,
+    roomLabels: floor.roomLabels,
+    shelves: floor.shelves,
+    plants: floor.plants,
+    entrance: floor.entrance,
+    furniture: floor.furniture,
+    cameraDefault: floor.cameraDefault,
+    fitBounds: floor.fitBounds,
+    designNotes: floor.designNotes,
   };
 
-  const tables = floor3.tables.map((table) => ({
+  const tables = floor.tables.map((table) => ({
     id: table.id,
     label: table.label,
     seatCount: table.seats,
@@ -49,8 +51,8 @@ export function createUnityLayout() {
   }
 
   return {
-    floorNumber: 3,
-    label: floor3.label,
+    floorNumber,
+    label: floor.label,
     unitsPerPixel: 1 / 50,
     coordinateNotes: "Coordinates use Three.js ground-plane x/z units. Positive z points down the approved top-down drawing.",
     layout,
@@ -58,16 +60,23 @@ export function createUnityLayout() {
   };
 }
 
-export async function writeUnityLayout() {
-  const output = path.join(projectRoot, "UnityVirtualLibrary", "Assets", "StreamingAssets", "seatspace-floor3.json");
+export async function writeUnityLayout(floor = floor3, floorNumber = Number(floor.id.at(-1))) {
+  const output = path.join(projectRoot, "UnityVirtualLibrary", "Assets", "StreamingAssets", `seatspace-floor${floorNumber}.json`);
   await mkdir(path.dirname(output), { recursive: true });
-  await writeFile(output, `${JSON.stringify(createUnityLayout(), null, 2)}\n`, "utf8");
+  await writeFile(output, `${JSON.stringify(createUnityLayout(floor, floorNumber), null, 2)}\n`, "utf8");
   return output;
 }
 
+export async function writeUnityLayouts() {
+  return Promise.all([writeUnityLayout(floor3, 3), writeUnityLayout(floor4, 4)]);
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  const output = await writeUnityLayout();
-  const data = createUnityLayout();
-  const seatCount = data.tables.reduce((sum, table) => sum + table.seats.length, 0);
-  console.log(`Exported third-floor layout: ${data.tables.length} tables, ${seatCount} stable seat IDs → ${output}`);
+  const outputs = await writeUnityLayouts();
+  for (const output of outputs) {
+    const floorNumber = Number(path.basename(output).match(/floor(\d+)/)?.[1]);
+    const data = createUnityLayout(floorNumber === 3 ? floor3 : floor4, floorNumber);
+    const seatCount = data.tables.reduce((sum, table) => sum + table.seats.length, 0);
+    console.log(`Exported ${floorNumber}th-floor layout: ${data.tables.length} tables, ${seatCount} stable seat IDs → ${output}`);
+  }
 }

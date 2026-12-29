@@ -12,6 +12,7 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
     private ProceduralLibraryGenerator generator;
     private Camera viewCamera;
     private SeatSpacePlayerController player;
+    private SeatSpacePlayerController xrPlayer;
     private SeatInteractable selectedSeat;
     private XRInteractionManager xrInteractionManager;
     private GameObject xrRig;
@@ -39,6 +40,16 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
     private Vector3 savedCameraLocalPosition;
     private Quaternion savedCameraLocalRotation;
     private string statusMessage = "Loading the third-floor layout…";
+    private int activeFloorNumber = 3;
+    private bool hasBuiltLayout;
+    private SeatNavigationRoute navigationRoute;
+    private string navigationBookingId;
+    private string navigationStart = "entrance";
+    private GameObject routeVisual;
+    private int navigationStep;
+    private bool navigationStarted;
+    private bool navigationTurnApplied;
+    private string currentLayoutVersion;
     private const float PanelWidth = 360f;
     private static readonly int[] BookingDurationsMinutes = { 30, 60, 120, 180, 240 };
 
@@ -56,14 +67,35 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
         ConfigureSceneLighting();
         xrInteractionManager = gameObject.AddComponent<XRInteractionManager>();
         CreatePlayer();
-        generator = new GameObject("Generated third-floor library").AddComponent<ProceduralLibraryGenerator>();
+        generator = new GameObject("Generated library floor").AddComponent<ProceduralLibraryGenerator>();
         generator.transform.SetParent(transform, false);
         api = gameObject.AddComponent<SeatSpaceApiClient>();
         api.LayoutLoaded += OnLayoutLoaded;
         api.AvailabilityLoaded += OnAvailabilityLoaded;
+        api.RouteLoaded += OnRouteLoaded;
+        api.LayoutConnectionLost += () =>
+        {
+            if (navigationRoute == null) return;
+            navigationRoute = null;
+            navigationStarted = false;
+            ClearRouteVisual();
+            statusMessage = "Navigation paused because the layout connection was lost. Retry when the API is available.";
+        };
         api.MessageChanged += message => statusMessage = message;
         api.CheckSession();
         api.LoadLayout();
+        // The API verifies booking ownership and validates the mapped start.
+        if (Uri.TryCreate(Application.absoluteURL, UriKind.Absolute, out var page))
+        {
+            foreach (var part in page.Query.TrimStart('?').Split('&'))
+            {
+                if (part.StartsWith("bookingId=", StringComparison.Ordinal))
+                    navigationBookingId = Uri.UnescapeDataString(part.Substring("bookingId=".Length));
+                if (part.StartsWith("start=", StringComparison.Ordinal))
+                    navigationStart = Uri.UnescapeDataString(part.Substring("start=".Length));
+            }
+        }
+        if (!string.IsNullOrEmpty(navigationBookingId)) api.LoadRoute(navigationBookingId, navigationStart);
         InvokeRepeating(nameof(RefreshSeats), 30f, 30f);
         bookingStartInput = DateTime.Now.AddMinutes(15).ToString("yyyy-MM-dd HH:mm");
     }
@@ -108,21 +140,86 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
 
     private void OnLayoutLoaded(LibraryLayoutDocument document)
     {
+        var previousVersion = currentLayoutVersion;
+        currentLayoutVersion = document.layoutVersion;
+        var shouldPlaceAtEntrance = !hasBuiltLayout || activeFloorNumber != document.floorNumber;
+        if (selectedSeat != null) SelectSeat(null);
+        activeFloorNumber = document.floorNumber;
         generator.Build(document);
+        hasBuiltLayout = true;
         foreach (var seat in generator.Seats)
             seat.ConfigureXRInteraction(simulatedVrVisible, SelectSeatFromXR);
-        Debug.Log("SeatSpace generated floor 3: " + document.tables.Length + " tables, " + generator.Seats.Count + " seats, "
+        Debug.Log("SeatSpace generated floor " + document.floorNumber + ": " + document.tables.Length + " tables, " + generator.Seats.Count + " seats, "
             + (document.layout.walls == null ? 0 : document.layout.walls.Length) + " walls, "
             + (document.layout.doors == null ? 0 : document.layout.doors.Length) + " doors, "
             + (document.layout.shelves == null ? 0 : document.layout.shelves.Length) + " shelf rows.", this);
-        if (document.layout.entrance != null && document.layout.entrance.pos != null && document.layout.entrance.pos.Length >= 2)
+        if (shouldPlaceAtEntrance && document.layout.entrance != null && document.layout.entrance.pos != null && document.layout.entrance.pos.Length >= 2)
         {
             var entrance = document.layout.entrance.pos;
-            // Layout Y increases downward in the approved plan; Unity's overhead camera shows +Z upward.
-            player.transform.position = new Vector3(FindEntryCenter(document.layout.doors, entrance[0]), 0.05f, -entrance[1] - 1.3f);
-            player.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
+            PlacePlayerAtEntrance(document, entrance);
         }
         RefreshSeats();
+        if (navigationRoute != null && navigationRoute.floorNumber == document.floorNumber)
+        {
+            if (navigationRoute.layoutVersion == currentLayoutVersion) { if (navigationStarted) DrawRoute(); }
+            else
+            {
+                ClearRouteVisual();
+                navigationRoute = null;
+                if (!string.IsNullOrEmpty(navigationBookingId)) api.LoadRoute(navigationBookingId, navigationStart);
+            }
+        }
+        else if (previousVersion != null) ClearRouteVisual();
+    }
+
+    private void OnRouteLoaded(SeatNavigationRoute route)
+    {
+        navigationRoute = route;
+        navigationStep = 0;
+        navigationStarted = false;
+        navigationTurnApplied = false;
+        ClearRouteVisual();
+        if (api.FloorNumber != route.floorNumber) api.SetFloor(route.floorNumber);
+        else if (hasBuiltLayout && currentLayoutVersion == route.layoutVersion) { /* Wait for the student to confirm the entrance. */ }
+        else api.LoadLayout();
+        statusMessage = "Route from " + route.startLabel + " to " + route.tableLabel + " · " + route.seatId + ".";
+    }
+
+    private void ClearRouteVisual()
+    {
+        if (routeVisual != null) Destroy(routeVisual);
+        routeVisual = null;
+    }
+
+    private void DrawRoute()
+    {
+        ClearRouteVisual();
+        if (navigationRoute == null || navigationRoute.floorNumber != activeFloorNumber) return;
+        routeVisual = new GameObject("SeatSpace route");
+        var line = routeVisual.AddComponent<LineRenderer>();
+        var material = Resources.Load<Material>("SeatSpaceRuntimeMaterial");
+        if (material != null) line.material = new Material(material) { color = new Color(0.1f, 0.85f, 0.95f) };
+        line.startWidth = 0.09f; line.endWidth = 0.09f;
+        line.positionCount = navigationRoute.points.Length;
+        for (int i = 0; i < navigationRoute.points.Length; i++)
+            line.SetPosition(i, new Vector3(navigationRoute.points[i].x, 0.065f, -navigationRoute.points[i].z));
+        var start = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        start.name = "Route entrance start";
+        start.transform.SetParent(routeVisual.transform, false);
+        start.transform.position = new Vector3(navigationRoute.points[0].x, 0.15f, -navigationRoute.points[0].z);
+        start.transform.localScale = Vector3.one * 0.22f;
+        var startCollider = start.GetComponent<Collider>();
+        if (startCollider != null) Destroy(startCollider);
+        if (navigationRoute.destination != null)
+        {
+            var marker = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            marker.name = "Booked seat destination";
+            marker.transform.SetParent(routeVisual.transform, false);
+            marker.transform.position = new Vector3(navigationRoute.destination.x, 1.35f, -navigationRoute.destination.z);
+            marker.transform.localScale = Vector3.one * 0.25f;
+            var collider = marker.GetComponent<Collider>();
+            if (collider != null) Destroy(collider);
+        }
     }
 
     private static float FindEntryCenter(DoorLayout[] doors, float fallback)
@@ -131,16 +228,66 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
         var count = 0;
         foreach (var door in doors ?? new DoorLayout[0])
         {
-            if (door.id == null || !door.id.StartsWith("entry")) continue;
+            if (door.id == null || door.id.IndexOf("entry", StringComparison.OrdinalIgnoreCase) < 0) continue;
             sum += door.x;
             count++;
         }
         return count == 0 ? fallback : sum / count;
     }
 
+    private void PlacePlayerAtEntrance(LibraryLayoutDocument document, float[] entrance)
+    {
+        // Layout coordinates increase downward; world Z uses the opposite sign.
+        // Aim from the real entrance toward the nearest interior zone so both
+        // the 3rd-floor north entrance and 4th-floor south entrance face inward.
+        var entryX = FindEntryCenter(document.layout.doors, entrance[0]);
+        var entry = new Vector3(entryX, 0f, -entrance[1]);
+        var target = FindNearestInteriorZoneCenter(document.layout.zones, entrance[0], entrance[1]);
+        var inward = target.HasValue
+            ? new Vector3(target.Value.x - entry.x, 0f, -target.Value.y - entry.z).normalized
+            : (document.floorNumber == 4 ? Vector3.forward : Vector3.back);
+        if (inward.sqrMagnitude < 0.5f) inward = document.floorNumber == 4 ? Vector3.forward : Vector3.back;
+
+        var spawn = entry + inward * 1.3f;
+        spawn.y = 0.05f;
+        PlaceRoot(player.transform, spawn, inward);
+        if (xrRig != null) PlaceRoot(xrRig.transform, spawn, inward);
+    }
+
+    private static Vector2? FindNearestInteriorZoneCenter(FloorZone[] zones, float entryX, float entryY)
+    {
+        FloorZone nearest = null;
+        var nearestDistance = float.MaxValue;
+        foreach (var zone in zones ?? new FloorZone[0])
+        {
+            if (zone == null || string.IsNullOrWhiteSpace(zone.id)) continue;
+            var id = zone.id.ToLowerInvariant();
+            if (id.Contains("patio") || id.Contains("garden") || id.Contains("bag") ||
+                id.Contains("office") || id.Contains("washroom")) continue;
+            var dx = zone.x - entryX;
+            var dy = zone.z - entryY;
+            var distance = dx * dx + dy * dy;
+            if (distance >= nearestDistance) continue;
+            nearest = zone;
+            nearestDistance = distance;
+        }
+        return nearest == null ? (Vector2?)null : new Vector2(nearest.x, nearest.z);
+    }
+
+    private static void PlaceRoot(Transform root, Vector3 position, Vector3 forward)
+    {
+        var characterController = root.GetComponent<CharacterController>();
+        var wasEnabled = characterController != null && characterController.enabled;
+        if (wasEnabled) characterController.enabled = false;
+        root.SetPositionAndRotation(position, Quaternion.LookRotation(forward, Vector3.up));
+        if (wasEnabled) characterController.enabled = true;
+    }
+
     private void RefreshSeats()
     {
-        if (api != null) api.RefreshAvailability();
+        if (api == null) return;
+        if (TryGetBookingRange(out var start, out var end)) api.RefreshAvailability(start, end);
+        else api.RefreshAvailability();
     }
 
     private void OnAvailabilityLoaded(SeatStatus[] statuses)
@@ -163,7 +310,7 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
         // Use F1 for the SeatSpace HUD toggle to avoid overlapping controls.
         if (Input.GetKeyDown(KeyCode.F1)) hudVisible = !hudVisible;
         if (simulatedVrVisible || !Input.GetMouseButtonDown(0) || viewCamera == null || generator == null) return;
-        if (Input.mousePosition.x > Screen.width - PanelWidth - 24f) return;
+        if (hudVisible && Input.mousePosition.x > Screen.width - PanelWidth - 24f) return;
         var ray = viewCamera.ScreenPointToRay(Input.mousePosition);
         if (!Physics.Raycast(ray, out var hit, 80f)) return;
         var seat = hit.collider.GetComponentInParent<SeatInteractable>();
@@ -203,6 +350,8 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
     {
         if (!hudVisible)
         {
+            if (player != null) player.keyboardInputEnabled = true;
+            if (xrPlayer != null) xrPlayer.keyboardInputEnabled = true;
             if (overviewVisible)
                 GUI.Label(new Rect(12f, 10f, 260f, 26f), "TOP-DOWN  ·  M return  ·  F1 controls", MutedStyle());
             return;
@@ -210,26 +359,60 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
         var x = Mathf.Max(12f, Screen.width - PanelWidth - 18f);
         GUILayout.BeginArea(new Rect(x, 16f, PanelWidth, Screen.height - 32f), GUI.skin.box);
         GUILayout.Label("SEATSPACE  /  VIRTUAL LIBRARY", HeaderStyle());
-        GUILayout.Label("3rd Floor · procedural Unity scene", MutedStyle());
+        GUILayout.Label((activeFloorNumber == 3 ? "3rd" : "4th") + " Floor · procedural Unity scene", MutedStyle());
+        GUILayout.BeginHorizontal();
+        if (GUILayout.Toggle(api.FloorNumber == 3, "3rd Floor", GUI.skin.button)) api.SetFloor(3);
+        if (GUILayout.Toggle(api.FloorNumber == 4, "4th Floor", GUI.skin.button)) api.SetFloor(4);
+        GUILayout.EndHorizontal();
         GUILayout.Space(8f);
         GUILayout.Label(overviewVisible
             ? "Top-down validation view · click a chair to select"
-            : "WASD walk · hold right mouse to look · click a chair to select", BodyStyle());
+            : "W/S forward/back | A/D strafe | hold right mouse to look | click a chair to select", BodyStyle());
         GUILayout.Label("M toggles top-down view · F1 hides this panel", MutedStyle());
-        if (!overviewVisible) GUILayout.Label("Shift to move faster · colliders keep you inside walkable spaces", MutedStyle());
+        if (!overviewVisible) GUILayout.Label(simulatedVrVisible ? "Alt to move faster | arrows move simulated devices | colliders keep you inside walkable spaces" : "Left Shift to move faster | colliders keep you inside walkable spaces", MutedStyle());
         GUILayout.Space(10f);
         if (GUILayout.Button(simulatedVrVisible ? "Return to desktop mode (F8)" : "Enter simulated VR (F8)", GUILayout.Height(34f)))
             SetSimulatedVR(!simulatedVrVisible);
         if (simulatedVrVisible)
         {
             GUILayout.Label("XR Device Simulator controls", MutedStyle());
-            GUILayout.Label("Hold right mouse and move mouse: rotate simulated head · WASD: move, Q/E: up/down", MutedStyle());
-            GUILayout.Label("T / Y: manipulate left/right controller · hold Shift / Space and move mouse to aim", MutedStyle());
-            GUILayout.Label("G: controller grip/select seat · left mouse: trigger/activate · Tab: cycle device · H: hand/controller mode", MutedStyle());
+            GUILayout.Label("W/S forward/back | A/D strafe | hold right mouse and move mouse to look", MutedStyle());
+            GUILayout.Label("Arrow keys move the selected simulated device | Q/E up/down | T/Y select a controller", MutedStyle());
+            GUILayout.Label("Hold Left Shift / Space and move mouse to aim | left mouse triggers | Tab cycles devices | H switches hand/controller mode", MutedStyle());
         }
         GUILayout.Space(6f);
         if (GUILayout.Button(overviewVisible ? "Return to walk mode" : "Show top-down layout")) SetOverview(!overviewVisible);
         if (GUILayout.Button("Refresh availability")) api.RefreshAvailability();
+        if (navigationRoute == null && !string.IsNullOrEmpty(navigationBookingId) && GUILayout.Button("Retry booked-seat route"))
+            api.LoadRoute(navigationBookingId, navigationStart);
+        if (navigationRoute != null && navigationRoute.floorNumber == activeFloorNumber)
+        {
+            GUILayout.Space(8f);
+            GUILayout.Label("BOOKED SEAT ROUTE", MutedStyle());
+            GUILayout.Label(navigationRoute.tableLabel + " · " + navigationRoute.seatId, BodyStyle());
+            if (!navigationStarted)
+            {
+                GUILayout.Label("Walk to " + navigationRoute.startLabel + " and confirm your starting point.", MutedStyle());
+                if (hasBuiltLayout && currentLayoutVersion == navigationRoute.layoutVersion && GUILayout.Button("Confirm starting point"))
+                { navigationStarted = true; DrawRoute(); }
+            }
+            else GUILayout.Label("Follow the cyan line to the seat approach.", MutedStyle());
+            if (navigationStarted && navigationRoute.steps != null && navigationStep < navigationRoute.steps.Length)
+            {
+                var step = navigationRoute.steps[navigationStep];
+                GUILayout.Label(step.instruction + " · " + step.distance.ToString("0.0") + " m", BodyStyle());
+                if (!navigationTurnApplied && Mathf.Abs(step.turnDegrees) >= 20f && GUILayout.Button(step.instruction))
+                {
+                    var root = simulatedVrVisible && xrRig != null ? xrRig.transform : player.transform;
+                    root.Rotate(Vector3.up, step.turnDegrees, Space.World);
+                    navigationTurnApplied = true;
+                }
+                if (GUILayout.Button("Next instruction")) { navigationStep++; navigationTurnApplied = false; }
+            }
+            else if (navigationStarted) GUILayout.Label("End of instructions. Look for the marked seat.", BodyStyle());
+            if (navigationStarted && GUILayout.Button("Restart route instructions")) { navigationStep = 0; navigationTurnApplied = false; }
+            if (GUILayout.Button("Stop navigation")) { navigationRoute = null; navigationBookingId = null; navigationStarted = false; ClearRouteVisual(); }
+        }
         GUILayout.Space(6f);
         if (selectedSeat != null)
         {
@@ -250,9 +433,16 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
             }
             GUILayout.Space(5f);
             GUILayout.Label("Reservation date and time (local)", MutedStyle());
+            GUI.SetNextControlName("SeatSpaceInputBookingStart");
             bookingStartInput = GUILayout.TextField(bookingStartInput ?? "", GUILayout.Height(28f));
             GUILayout.Label("Format: YYYY-MM-DD HH:MM", MutedStyle());
-            bookingDurationIndex = GUILayout.SelectionGrid(bookingDurationIndex, new[] { "30m", "1h", "2h", "3h", "4h" }, 5);
+            var nextDurationIndex = GUILayout.SelectionGrid(bookingDurationIndex, new[] { "30m", "1h", "2h", "3h", "4h" }, 5);
+            if (nextDurationIndex != bookingDurationIndex)
+            {
+                bookingDurationIndex = nextDurationIndex;
+                statusMessage = "Duration set to " + BookingDurationsMinutes[bookingDurationIndex] + " minutes. Checking availability.";
+                RefreshSeats();
+            }
             if (GUILayout.Button("Check availability for this time", GUILayout.Height(30f)))
             {
                 if (TryGetBookingRange(out var chosenStart, out var chosenEnd)) api.RefreshAvailability(chosenStart, chosenEnd);
@@ -276,7 +466,9 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
         if (!api.IsAuthenticated)
         {
             GUILayout.Label("USN or RVCE email", MutedStyle());
+            GUI.SetNextControlName("SeatSpaceInputLoginId");
             signInId = GUILayout.TextField(signInId, GUILayout.Height(28f));
+            GUI.SetNextControlName("SeatSpaceInputLoginPassword");
             signInPassword = GUILayout.PasswordField(signInPassword, '*', GUILayout.Height(28f));
             GUI.enabled = !api.IsBusy && !string.IsNullOrWhiteSpace(signInId) && !string.IsNullOrEmpty(signInPassword);
             if (GUILayout.Button(api.IsBusy ? "Please wait…" : "Sign in", GUILayout.Height(32f)))
@@ -296,6 +488,12 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
                 if (booking == null) continue;
                 GUILayout.BeginHorizontal(GUI.skin.box);
                 GUILayout.Label(booking.seatId + "  ·  " + booking.status, BodyStyle());
+                if (booking.status == "confirmed" && GUILayout.Button("Navigate", GUILayout.Width(78f)))
+                {
+                    navigationBookingId = booking.id;
+                    navigationStart = "entrance";
+                    api.LoadRoute(booking.id, navigationStart);
+                }
                 if (CanCancel(booking))
                     if (GUILayout.Button("Cancel", GUILayout.Width(70f))) confirmCancelBookingId = booking.id;
                 GUILayout.EndHorizontal();
@@ -317,6 +515,10 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
         GUILayout.Space(8f);
         GUILayout.Label(statusMessage, BodyStyle());
         GUILayout.EndArea();
+        var focusedControl = GUI.GetNameOfFocusedControl();
+        var canMove = string.IsNullOrEmpty(focusedControl) || !focusedControl.StartsWith("SeatSpaceInput", StringComparison.Ordinal);
+        if (player != null) player.keyboardInputEnabled = canMove;
+        if (xrPlayer != null) xrPlayer.keyboardInputEnabled = canMove;
     }
 
     private static bool CanCancel(SeatSpaceBooking booking)
@@ -339,8 +541,8 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
     {
         start = default;
         end = default;
-        if (!DateTime.TryParseExact(bookingStartInput, "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture,
-            DateTimeStyles.AssumeLocal, out var localStart)) return false;
+        if (!DateTime.TryParseExact(bookingStartInput, "yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AssumeLocal, out var localStart)) return false;
         start = new DateTimeOffset(localStart.ToUniversalTime(), TimeSpan.Zero);
         end = start.AddMinutes(BookingDurationsMinutes[Mathf.Clamp(bookingDurationIndex, 0, BookingDurationsMinutes.Length - 1)]);
         return start > DateTimeOffset.UtcNow.AddMinutes(-1)
@@ -385,7 +587,7 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
             viewCamera.orthographicSize = 8.7f;
             viewCamera.transform.position = new Vector3(0f, 28f, 0.3f);
             viewCamera.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
-            statusMessage = "Top-down view matches the approved third-floor coordinate map. Press M to return.";
+            statusMessage = "Top-down view of the current floor. Press M to return.";
             return;
         }
 
@@ -429,6 +631,18 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
                 xrCamera.tag = "MainCamera";
                 xrCamera.enabled = true;
             }
+            var xrCharacter = xrRig.GetComponent<CharacterController>();
+            if (xrCharacter != null)
+            {
+                xrCharacter.height = 1.78f;
+                xrCharacter.radius = 0.27f;
+                xrCharacter.center = new Vector3(0f, 0.89f, 0f);
+                xrCharacter.stepOffset = 0.28f;
+            }
+            xrPlayer = xrRig.AddComponent<SeatSpacePlayerController>();
+            xrPlayer.viewCamera = xrCamera;
+            xrPlayer.allowMouseLook = false; // XR Device Simulator owns headset look.
+            xrPlayer.sprintKey = KeyCode.LeftAlt; // Left Shift manipulates the simulated controller.
             var inputManager = xrRig.GetComponent<InputActionManager>();
             if (inputManager == null) inputManager = xrRig.AddComponent<InputActionManager>();
             if (inputManager.actionAssets == null || inputManager.actionAssets.Count == 0)
@@ -457,6 +671,7 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
         if (xrRig != null) Destroy(xrRig);
         xrSimulator = null;
         xrRig = null;
+        xrPlayer = null;
         if (viewCamera != null)
         {
             viewCamera.tag = "MainCamera";
@@ -534,7 +749,7 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
     private void UpdateXRSeatPanel()
     {
         if (xrSeatDetails == null) return;
-        var details = "SEATSPACE · FLOOR 3\n";
+        var details = "SEATSPACE | FLOOR " + activeFloorNumber + "\n";
         if (selectedSeat == null)
         {
             details += "Point at a chair and trigger to select it.\n\n" + statusMessage;
@@ -569,20 +784,22 @@ public sealed class SeatSpaceRuntime : MonoBehaviour
 
     private void AdjustBookingStart(int minutes)
     {
-        if (!DateTime.TryParseExact(bookingStartInput, "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture,
-            DateTimeStyles.AssumeLocal, out var localStart))
+        if (!DateTime.TryParseExact(bookingStartInput, "yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AssumeLocal, out var localStart))
         {
             statusMessage = "Set the initial date and time in the desktop panel first.";
             return;
         }
         bookingStartInput = localStart.AddMinutes(minutes).ToString("yyyy-MM-dd HH:mm");
-        statusMessage = "Time adjusted. Check availability before booking.";
+        statusMessage = "Time adjusted. Checking seat availability for that interval.";
+        RefreshSeats();
     }
 
     private void AdjustBookingDuration(int direction)
     {
         bookingDurationIndex = Mathf.Clamp(bookingDurationIndex + direction, 0, BookingDurationsMinutes.Length - 1);
-        statusMessage = "Duration set to " + BookingDurationsMinutes[bookingDurationIndex] + " minutes. Check availability before booking.";
+        statusMessage = "Duration set to " + BookingDurationsMinutes[bookingDurationIndex] + " minutes. Checking availability.";
+        RefreshSeats();
     }
 
     private void HandleXRCheckAvailability()

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiRequest } from "./api";
+import GoogleSignIn from "./GoogleSignIn";
 import "./AccountPages.css";
 
 function AccountFrame({ title, onHome, children }) {
@@ -7,7 +8,7 @@ function AccountFrame({ title, onHome, children }) {
     <main className="account-page">
       <header className="account-header">
         <button className="account-link" onClick={onHome}>← SeatSpace</button>
-        <span>RVCE Library · 3rd floor</span>
+        <span>RVCE Library · 3rd &amp; 4th floors</span>
       </header>
       <section className="account-card">
         <h1>{title}</h1>
@@ -24,6 +25,18 @@ export function AuthPage({ onHome, onSignedIn }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [googleRegistration, setGoogleRegistration] = useState(null);
+  const [googleUsn, setGoogleUsn] = useState("");
+
+  async function googleSignIn(credential, usn) {
+    setBusy(true); setError("");
+    try {
+      const result = await apiRequest("/api/auth/google", { method: "POST", body: JSON.stringify({ credential, usn }) });
+      if (result.needsRegistration) setGoogleRegistration({ credential, email: result.email });
+      else onSignedIn(result.user);
+    } catch (requestError) { setError(requestError.message); }
+    finally { setBusy(false); }
+  }
 
   async function submit(event) {
     event.preventDefault();
@@ -47,12 +60,18 @@ export function AuthPage({ onHome, onSignedIn }) {
   return (
     <AccountFrame title={mode === "login" ? "Sign in" : "Create a student account"} onHome={onHome}>
       <p className="account-intro">{mode === "register" ? "Register with your USN and RVCE email address. USN format is checked, but it does not verify current enrollment." : "Sign in using your USN or RVCE email address and password."}</p>
+      {mode === "login" && (googleRegistration ? <form className="account-form" onSubmit={(event) => { event.preventDefault(); googleSignIn(googleRegistration.credential, googleUsn); }}>
+        <p>Complete your student profile for {googleRegistration.email}.</p>
+        <label>USN<input required pattern="1RV[0-9]{2}[A-Z]{2}[0-9]{3}" maxLength="10" value={googleUsn} onChange={(event) => setGoogleUsn(event.target.value.toUpperCase())} /></label>
+        <button className="account-primary" disabled={busy}>Finish Google registration</button>
+        <button type="button" className="account-link" onClick={() => setGoogleRegistration(null)}>Cancel</button>
+      </form> : <GoogleSignIn onCredential={(credential) => googleSignIn(credential)} />)}
       <form className="account-form" onSubmit={submit}>
         {mode === "register" && <label>Full name<input required maxLength="120" autoComplete="name" value={values.displayName} onChange={(event) => setValues({ ...values, displayName: event.target.value })} /></label>}
         {mode === "register" ? <>
-          <label>USN<input required maxLength="10" pattern="1RV[0-9]{2}[A-Za-z]{2}[0-9]{3}" title="Use the format 1RV24IS045." autoComplete="off" placeholder="1RV24IS045" value={values.usn} onChange={(event) => setValues({ ...values, usn: event.target.value.toUpperCase() })} /><small>Example: 1RV24IS045</small></label>
-          <label>RVCE email<input required type="email" maxLength="254" autoComplete="email" placeholder="name.branch26@rvce.edu.in" value={values.email} onChange={(event) => setValues({ ...values, email: event.target.value })} /></label>
-        </> : <label>USN or RVCE email<input required maxLength="254" autoComplete="username" placeholder="1RV24IS045 or name@rvce.edu.in" value={values.loginId} onChange={(event) => setValues({ ...values, loginId: event.target.value })} /></label>}
+          <label>USN<input required maxLength="10" pattern="1RV[0-9]{2}[A-Za-z]{2}[0-9]{3}" title="Use 1RV, two year digits, two branch letters, and three digits (for example, 1RV26IS001)." autoComplete="off" placeholder="1RV26IS001" value={values.usn} onChange={(event) => setValues({ ...values, usn: event.target.value.toUpperCase() })} /><small>Format: 1RV + 2 year digits + 2 branch letters + 3 digits (e.g. 1RV26IS001)</small></label>
+          <label>RVCE email<input required type="email" pattern=".+@rvce\.edu\.in" title="Use an email address ending in @rvce.edu.in." maxLength="254" autoComplete="email" placeholder="name.branch26@rvce.edu.in" value={values.email} onChange={(event) => setValues({ ...values, email: event.target.value })} /></label>
+        </> : <label>USN or RVCE email<input required maxLength="254" autoComplete="username" placeholder="USN or name@rvce.edu.in" value={values.loginId} onChange={(event) => setValues({ ...values, loginId: event.target.value })} /></label>}
         <label>Password<input required type={showPassword ? "text" : "password"} minLength={mode === "register" ? 12 : 1} maxLength="128" autoComplete={mode === "login" ? "current-password" : "new-password"} value={values.password} onChange={(event) => setValues({ ...values, password: event.target.value })} />{mode === "register" && <small>Use at least 12 characters.</small>}</label>
         {mode === "register" && <label>Confirm password<input required type={showPassword ? "text" : "password"} maxLength="128" autoComplete="new-password" value={values.confirmPassword} onChange={(event) => setValues({ ...values, confirmPassword: event.target.value })} /></label>}
         <button className="account-link" type="button" aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)}>{showPassword ? "Hide password" : "Show password"}</button>
@@ -67,7 +86,31 @@ export function AuthPage({ onHome, onSignedIn }) {
   );
 }
 
-export function BookingPage({ onHome }) {
+export function AdminAuthPage({ onHome, onSignedIn }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit(event) {
+    event.preventDefault(); setBusy(true); setError("");
+    try {
+      const result = await apiRequest("/api/auth/admin/login", { method: "POST", body: JSON.stringify({ email, password }) });
+      onSignedIn(result.user);
+    } catch (requestError) { setError(requestError.message); }
+    finally { setBusy(false); }
+  }
+  return <AccountFrame title="Administrator sign in" onHome={onHome}>
+    <p className="account-intro">Use the administrator email and password assigned during account setup.</p>
+    <form className="account-form" onSubmit={submit}>
+      <label>Email<input type="email" required autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+      <label>Password<input type="password" required autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+      {error && <p className="account-error" role="alert">{error}</p>}
+      <button className="account-primary" disabled={busy}>{busy ? "Signing in…" : "Sign in as administrator"}</button>
+    </form>
+  </AccountFrame>;
+}
+
+export function BookingPage({ onHome, onNavigate }) {
   const [bookings, setBookings] = useState([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -132,6 +175,10 @@ export function BookingPage({ onHome }) {
               </small>}
             </div>
             <div className="account-actions">
+              {booking.status === "confirmed" && now < new Date(booking.endAt).getTime() && <button className="account-secondary" onClick={async () => {
+                setError("");
+                try { await onNavigate?.(booking.id); } catch (failure) { setError(failure.message); }
+              }}>Navigate to my seat</button>}
               {booking.status === "confirmed" && !booking.checkedInAt && now < new Date(booking.startAt).getTime() && <button className="account-primary" disabled aria-label={`Check in opens at ${new Date(booking.startAt).toLocaleTimeString()}`}>Check-in opens at {new Date(booking.startAt).toLocaleTimeString()}</button>}
               {booking.status === "confirmed" && !booking.checkedInAt && now >= new Date(booking.startAt).getTime() && now <= new Date(booking.checkInDeadline).getTime() && <button className="account-primary" disabled={actionId === booking.id} onClick={() => bookingAction(booking.id, "check-in")}>{actionId === booking.id ? "Please wait…" : "Check in"}</button>}
               {booking.status === "confirmed" && booking.checkedInAt && now < new Date(booking.endAt).getTime() && <button className="account-primary" disabled={actionId === booking.id} onClick={() => bookingAction(booking.id, "check-out")}>{actionId === booking.id ? "Please wait…" : "Check out"}</button>}
@@ -161,6 +208,13 @@ export function ProfilePage({ user, onHome, onUpdated, onLogout }) {
         {message && <p className="account-success">{message}</p>}{error && <p className="account-error">{error}</p>}
         <button className="account-primary">Save profile</button>
       </form>
+      {!user.isAdmin && <section><h2>Link Google sign-in</h2><p className="account-intro">Use the Google Workspace account matching your SeatSpace email.</p>
+        <GoogleSignIn onCredential={async (credential) => {
+          setError(""); setMessage("");
+          try { await apiRequest("/api/auth/google/link", { method: "POST", body: JSON.stringify({ credential }) }); setMessage("Google sign-in linked."); }
+          catch (requestError) { setError(requestError.message); }
+        }} />
+      </section>}
       <button className="account-secondary" type="button" onClick={onLogout}>Sign out</button>
     </AccountFrame>
   );

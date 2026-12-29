@@ -2,10 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as layout from "./scene3DData.js";
 
-test("the active model contains only the approved third floor", () => {
+test("both separate floor models exist and keep stable floor identities", () => {
   assert.ok(layout.floor3);
-  assert.equal("floor4" in layout, false);
+  assert.ok(layout.floor4);
   assert.equal(layout.floor3.id, "floor-3");
+  assert.equal(layout.floor4.id, "floor-4");
 });
 
 test("third-floor table IDs and seat IDs are unique and capacities match", () => {
@@ -57,4 +58,30 @@ test("the washroom partition reaches the T14 row and doors remain represented", 
   );
   assert.ok(layout.floor3.doors.some(({ id }) => id === "entry-left"));
   assert.ok(layout.floor3.doors.some(({ id }) => id === "entry-right"));
+});
+
+test("fourth-floor seats have stable unique IDs and chair counts match the reference-derived layout", () => {
+  const tables = layout.floor4.tables;
+  const seats = tables.flatMap((table) => table.chairPositions.map((_, index) => `${table.id}-S${index + 1}`));
+  assert.equal(tables.length, 14);
+  assert.equal(seats.length, 95);
+  assert.equal(new Set(tables.map(({ id }) => id)).size, tables.length);
+  assert.equal(new Set(seats).size, seats.length);
+  for (const table of tables) assert.equal(table.seats, table.chairPositions.length, table.id);
+  assert.equal(tables.find(({ id }) => id === "F4-PERIMETER").seats, 31);
+  const officeLabel = layout.floor4.roomLabels.find(({ id }) => id === "hod");
+  const officeZone = layout.floor4.floorZones.find(({ id }) => id === "hod-office");
+  assert.ok(officeLabel?.label.includes("Librarian / Library") && officeLabel.label.includes("HOD Office"));
+  assert.ok(officeLabel.x >= officeZone.x - officeZone.w / 2 && officeLabel.x <= officeZone.x + officeZone.w / 2);
+  assert.ok(officeLabel.z >= officeZone.z - officeZone.d / 2 && officeLabel.z <= officeZone.z + officeZone.d / 2);
+  assert.ok(layout.floor4.tables.every(({ id }) => !id.startsWith("F4-HOD")), "HOD office has no reservable table groups");
+  assert.ok(layout.floor4.fitBounds[0] > 0 && layout.floor4.fitBounds[1] > 0);
+});
+
+test("adding the fourth-floor layout leaves the approved third-floor counts and IDs unchanged", () => {
+  assert.equal(layout.floor3.tables.length, 24);
+  assert.equal(layout.floor3.tables.reduce((sum, table) => sum + table.seats, 0), 154);
+  assert.ok(layout.floor3.tables.some(({ id }) => id === "T14"));
+  assert.ok(layout.floor3.tables.some(({ id }) => id === "T20"));
+  assert.equal(layout.floor4.tables.some(({ id }) => layout.floor3.tables.some((existing) => existing.id === id)), false);
 });

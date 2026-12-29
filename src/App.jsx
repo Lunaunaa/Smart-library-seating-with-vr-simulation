@@ -5,8 +5,12 @@ import { apiRequest } from "./api";
 const LibraryMap3D = lazy(() => import("./LibraryMap3D"));
 const UnityLibraryPage = lazy(() => import("./UnityLibraryPage"));
 const DatabaseLab = lazy(() => import("./DatabaseLab"));
+const AdminLayoutPage = lazy(() => import("./AdminLayoutPage"));
+const AssistantPage = lazy(() => import("./AssistantPage"));
+const NavigationStartPage = lazy(() => import("./NavigationStartPage"));
 const loadAccountPages = () => import("./AccountPages");
 const AuthPage = lazy(() => loadAccountPages().then((module) => ({ default: module.AuthPage })));
+const AdminAuthPage = lazy(() => loadAccountPages().then((module) => ({ default: module.AdminAuthPage })));
 const BookingPage = lazy(() => loadAccountPages().then((module) => ({ default: module.BookingPage })));
 const ProfilePage = lazy(() => loadAccountPages().then((module) => ({ default: module.ProfilePage })));
 
@@ -20,6 +24,8 @@ function App() {
   const [authChecked, setAuthChecked] = useState(false);
   const [returnTo, setReturnTo] = useState("home");
   const [pendingSeat, setPendingSeat] = useState(null);
+  const [navigationBooking, setNavigationBooking] = useState(null);
+  const [navigationStart, setNavigationStart] = useState("entrance");
   const [dashboard, setDashboard] = useState(null);
 
   useEffect(() => {
@@ -51,11 +57,27 @@ function App() {
     finally { setUser(null); setPage("home"); }
   }
 
-  function requireLogin(seatId = null) {
-    setPendingSeat(seatId);
+  function requireLogin(seatId = null, floorNumber = 3) {
+    setPendingSeat(seatId ? { seatId, floorNumber } : null);
     setReturnTo("map");
     setPage("auth");
   }
+
+  async function navigateToBooking(id) {
+    setNavigationBooking(id);
+    setNavigationStart("entrance");
+    setPage("navigation-start");
+  }
+
+  async function startNavigation(start) {
+    await apiRequest(`/api/navigation/bookings/${encodeURIComponent(navigationBooking)}?start=${encodeURIComponent(start)}`);
+    setNavigationStart(start);
+    setPage("unity");
+  }
+
+  if (page === "navigation-start") return <Suspense fallback={<PageLoading>Loading starting points…</PageLoading>}>
+    <NavigationStartPage bookingId={navigationBooking} onStart={startNavigation} onBack={() => setPage("bookings")} />
+  </Suspense>;
 
   if (page === "map") {
     return (
@@ -64,7 +86,7 @@ function App() {
           <button className="start-button" onClick={() => setPage("home")}>← Back to Home</button>
           {user && <div className="map-account-actions"><span>{user.displayName}</span><button onClick={() => setPage("bookings")}>My Bookings</button><button onClick={() => setPage("profile")}>Profile</button><button onClick={logout}>Sign out</button></div>}
         </div>
-        <Suspense fallback={<PageLoading>Loading the third-floor map…</PageLoading>}>
+        <Suspense fallback={<PageLoading>Loading the library map…</PageLoading>}>
           <LibraryMap3D
             isAuthenticated={Boolean(user)}
             initialSelectedSeat={pendingSeat}
@@ -79,6 +101,8 @@ function App() {
 
   if (page === "unity") return <Suspense fallback={<PageLoading>Loading the virtual library…</PageLoading>}><UnityLibraryPage
     user={user}
+    bookingId={navigationBooking}
+    navigationStart={navigationStart}
     onHome={() => setPage("home")}
     onOpenMap={() => setPage("map")}
     onOpenBookings={() => { if (user) setPage("bookings"); else { setReturnTo("bookings"); setPage("auth"); } }}
@@ -87,12 +111,22 @@ function App() {
     onSignIn={() => { setReturnTo("unity"); setPage("auth"); }}
   /></Suspense>;
 
+  if (page === "assistant") return <Suspense fallback={<PageLoading>Loading the assistant…</PageLoading>}><AssistantPage
+    user={user} onHome={() => setPage("home")} onNavigate={navigateToBooking} onBookings={() => setPage("bookings")}
+    onSelectSeat={(seat) => { setPendingSeat({ seatId: seat.seatId, floorNumber: seat.floorNumber }); setPage("map"); }}
+  /></Suspense>;
+
   if (page === "database") return user?.isAdmin
     ? <Suspense fallback={<PageLoading>Loading the database lab…</PageLoading>}><DatabaseLab onHome={() => setPage("home")} /></Suspense>
     : <div className="page-loading" role="alert">Administrator access is required. <button onClick={() => setPage("home")}>Return home</button></div>;
 
+  if (page === "admin-layout") return user?.isAdmin
+    ? <Suspense fallback={<PageLoading>Loading the library layout editor…</PageLoading>}><AdminLayoutPage onHome={() => setPage("home")} /></Suspense>
+    : <div className="page-loading" role="alert">Administrator access is required. <button onClick={() => setPage("home")}>Return home</button></div>;
+
   if (page === "auth") return <Suspense fallback={<PageLoading>Loading sign-in…</PageLoading>}><AuthPage onHome={() => setPage("home")} onSignedIn={(nextUser) => { setUser(nextUser); setPage(returnTo); }} /></Suspense>;
-  if (page === "bookings") return <Suspense fallback={<PageLoading>Loading your bookings…</PageLoading>}>{user ? <BookingPage onHome={() => setPage("home")} /> : <AuthPage onHome={() => setPage("home")} onSignedIn={(nextUser) => { setUser(nextUser); setPage("bookings"); }} />}</Suspense>;
+  if (page === "admin-auth") return <Suspense fallback={<PageLoading>Loading administrator sign-in…</PageLoading>}><AdminAuthPage onHome={() => setPage("home")} onSignedIn={(nextUser) => { setUser(nextUser); setPage("admin-layout"); }} /></Suspense>;
+  if (page === "bookings") return <Suspense fallback={<PageLoading>Loading your bookings…</PageLoading>}>{user ? <BookingPage onHome={() => setPage("home")} onNavigate={navigateToBooking} /> : <AuthPage onHome={() => setPage("home")} onSignedIn={(nextUser) => { setUser(nextUser); setPage("bookings"); }} />}</Suspense>;
   if (page === "profile") return <Suspense fallback={<PageLoading>Loading your profile…</PageLoading>}>{user ? <ProfilePage user={user} onHome={() => setPage("home")} onUpdated={setUser} onLogout={logout} /> : <AuthPage onHome={() => setPage("home")} onSignedIn={(nextUser) => { setUser(nextUser); setPage("profile"); }} />}</Suspense>;
 
   return (
@@ -102,8 +136,10 @@ function App() {
         <span>Smart Library Management</span>
         <div className="navbar-actions">
           <button onClick={() => setPage("map")}>Explore library</button>
-          <button onClick={() => setPage("unity")}>Virtual library</button>
-          {user?.isAdmin && <button onClick={() => setPage("database")}>Database Lab</button>}
+          <button onClick={() => { setNavigationBooking(null); setPage("unity"); }}>Virtual library</button>
+          <button onClick={() => { if (user) setPage("assistant"); else { setReturnTo("assistant"); setPage("auth"); } }}>Library assistant</button>
+          {user?.isAdmin && <><button onClick={() => setPage("admin-layout")}>Manage layout</button><button onClick={() => setPage("database")}>Database Lab</button></>}
+          {!user && <button onClick={() => setPage("admin-auth")}>Administrator sign in</button>}
           {user ? <>
             <button onClick={() => setPage("bookings")}>My Bookings</button>
             <button onClick={() => setPage("profile")}>Profile</button>
@@ -114,20 +150,15 @@ function App() {
 
       <main className="hero">
         <div className="hero-copy">
-          <p className="tagline">RVCE LIBRARY · THIRD FLOOR</p>
+          <p className="tagline">RVCE LIBRARY · THIRD & FOURTH FLOORS</p>
           <h1>{user ? `Welcome back, ${user.displayName}.` : <>Find your place<br />to focus.</>}</h1>
-          <p className="description">Explore the real 3D third-floor seating plan, check a chair for your chosen time, and reserve it from SeatSpace.</p>
+          <p className="description">Explore the 3D library plans for the third and fourth floors, check a chair for your chosen time, and reserve it from SeatSpace.</p>
           <div className="hero-actions">
             <button className="start-button" onClick={() => setPage("map")}>Explore seats</button>
             {!user && <button className="secondary-button" onClick={() => { setReturnTo("home"); setPage("auth"); }}>Create account</button>}
             {user && <button className="secondary-button" onClick={() => setPage("bookings")}>My bookings</button>}
           </div>
         </div>
-        <aside className="hero-note">
-          <span className="hero-note-kicker">SEATSPACE</span>
-          <strong>One floor. Clear choices.</strong>
-          <span>Use the overhead plan to choose a seat, then switch to 3D perspective whenever you like.</span>
-        </aside>
       </main>
 
       {user && (() => {
@@ -144,15 +175,15 @@ function App() {
       })()}
 
       <section className="features">
-        <div className="feature-card"><span className="feature-index">01</span><h3>Explore in 3D</h3><p>Switch between an overhead seating plan and an angled perspective of the third floor.</p></div>
+        <div className="feature-card"><span className="feature-index">01</span><h3>Explore in 3D</h3><p>Choose the third or fourth floor, then switch between overhead and angled views.</p></div>
         <div className="feature-card"><span className="feature-index">02</span><h3>Check a seat</h3><p>Seat availability is read from the booking service for the time you choose.</p></div>
         <div className="feature-card"><span className="feature-index">03</span><h3>Reserve and check in</h3><p>Confirm your reservation, then check in during its grace period from My Bookings.</p></div>
       </section>
       <section className="how-it-works">
         <div><p className="tagline">A SIMPLE FLOW</p><h2>From map to seat.</h2><p>Reservations and check-in are confirmed by the server. The map cannot tell whether someone is physically sitting in a chair.</p></div>
-        <ol><li><span>1</span>Explore the third-floor plan</li><li><span>2</span>Choose an available chair and time</li><li><span>3</span>Confirm your reservation</li><li><span>4</span>Check in before the deadline</li></ol>
+        <ol><li><span>1</span>Choose a floor and explore its plan</li><li><span>2</span>Choose an available chair and time</li><li><span>3</span>Confirm your reservation</li><li><span>4</span>Check in before the deadline</li></ol>
       </section>
-      <footer><strong>SeatSpace</strong><span>Smart library seating management · RVCE Library third floor</span></footer>
+      <footer><strong>SeatSpace</strong><span>Smart library seating management · RVCE Library, floors 3 and 4</span></footer>
     </div>
   );
 }

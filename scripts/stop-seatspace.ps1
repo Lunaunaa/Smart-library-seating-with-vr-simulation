@@ -2,7 +2,8 @@ $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $manifestPath = Join-Path $root 'tmp\seatspace-processes.json'
 if (-not (Test-Path -LiteralPath $manifestPath)) { Write-Host 'No SeatSpace-owned server process manifest was found; nothing was stopped.'; exit 0 }
-$entries = @(Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json)
+$parsed = ConvertFrom-Json -InputObject (Get-Content -LiteralPath $manifestPath -Raw)
+$entries = if ($parsed -is [System.Array]) { $parsed } else { @($parsed) }
 foreach ($entry in $entries) {
   try {
     $process = Get-Process -Id ([int]$entry.processId) -ErrorAction Stop

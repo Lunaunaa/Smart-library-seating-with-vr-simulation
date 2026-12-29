@@ -28,6 +28,7 @@
 .lm3d-title   { font-size: 22px; font-weight: 800; color: #f1f5f9; margin: 0; }
 
 .lm3d-controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.lm3d-floor-btns { display: flex; gap: 6px; padding-right: 10px; border-right: 1px solid #475569; }
 
 .lm3d-view-btns {
   display: flex;
@@ -150,6 +151,7 @@
    Mobile — stack panel below canvas
 ════════════════════════════════════════════ */
 @media (max-width: 700px) {
+  .lm3d-floor-btns { border-right: 0; padding-right: 0; }
   .lm3d-page   { height: auto; overflow: auto; }
   .lm3d-body   { flex-direction: column; }
 

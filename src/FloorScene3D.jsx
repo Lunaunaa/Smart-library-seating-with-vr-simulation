@@ -136,6 +136,13 @@ function Sofa({ pos, size }) {
   );
 }
 
+function WallDisplay({ pos, size }) {
+  return <mesh position={[pos[0], size[1] / 2, -pos[1]]} rotation={[0, Math.PI / 2, 0]}>
+    <planeGeometry args={size} />
+    <meshBasicMaterial color="#1767dc" toneMapped={false} />
+  </mesh>;
+}
+
 export default function FloorScene3D({ floorData, seatState, selectedSeat, selectedTable, onSelect, onSelectTable }) {
   const { floorZones, wallSegments, doors, fences, roomLabels, shelves, plants, tables, entrance, furniture } = floorData;
 
@@ -147,13 +154,14 @@ export default function FloorScene3D({ floorData, seatState, selectedSeat, selec
       {doors?.map((door) => <Door key={door.id} door={door} />)}
 
       {roomLabels.map((room) => (
-        <MapLabel3D key={room.id} text={room.label} position={[room.x, WALL_H + 0.045, room.z]} size={[2.2, 0.52]} color={room.color} fontSize={56} />
+        <MapLabel3D key={room.id} text={room.label} position={[room.x, WALL_H + 0.045, room.z]} size={room.id === "hod" ? [4.8, 0.92] : [2.2, 0.52]} color={room.color} fontSize={room.id === "hod" ? 43 : 56} />
       ))}
 
       {shelves.map((shelf, i) => <Bookshelf3D key={i} position={[shelf.x, shelf.z]} size={[shelf.w, shelf.d]} />)}
       {plants.map((plant, i) => <Plant3D key={i} position={[plant.x, plant.z]} scale={plant.scale ?? 0.9} />)}
       {furniture?.reception && <ReceptionCounter {...furniture.reception} />}
       {furniture?.sofa && <Sofa {...furniture.sofa} />}
+      {furniture?.screen && <WallDisplay {...furniture.screen} />}
       {entrance && <EntranceSign pos={entrance.pos} label={entrance.label} />}
 
       {tables.map((table) => (

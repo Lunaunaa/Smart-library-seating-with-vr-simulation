@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import "./SeatPanel3D.css";
 import { STATUS } from "./scene3DData";
 
@@ -9,22 +9,26 @@ function localDateTime(minutesAhead) {
 }
 
 export default function SeatPanel3D({
-  selectedSeat, floor, seatState, onClear, onBook, isAuthenticated,
+  selectedSeat, tableLabel, seatLabel, floor, seatState, onClear, onBook, isAuthenticated,
   bookingError, bookingSuccess, onOpenBookings, onAvailabilityRangeChange, availabilityWarning,
 }) {
   const [startLocal, setStartLocal] = useState(() => localDateTime(60));
   const [endLocal, setEndLocal] = useState(() => localDateTime(180));
   const [busy, setBusy] = useState(false);
 
-  function updateTime(field, value) {
-    const next = { startLocal, endLocal, [field]: value };
-    if (field === "startLocal") setStartLocal(value);
-    else setEndLocal(value);
-    const start = new Date(next.startLocal);
-    const end = new Date(next.endLocal);
+  // Availability must be checked against the same interval that the booking
+  // form starts with. The API's no-query default is only a one-minute window.
+  useEffect(() => {
+    const start = new Date(startLocal);
+    const end = new Date(endLocal);
     if (Number.isFinite(start.getTime()) && Number.isFinite(end.getTime()) && end > start) {
       onAvailabilityRangeChange?.(start.toISOString(), end.toISOString());
     }
+  }, [endLocal, onAvailabilityRangeChange, startLocal]);
+
+  function updateTime(field, value) {
+    if (field === "startLocal") setStartLocal(value);
+    else setEndLocal(value);
   }
 
   async function submitBooking(event) {
@@ -45,8 +49,8 @@ export default function SeatPanel3D({
   }
 
   const parts = selectedSeat.split("-");
-  const seatNum = parts.at(-1);
-  const tableId = parts.slice(0, -1).join("-");
+  const seatNum = seatLabel ?? parts.at(-1);
+  const tableId = tableLabel ?? parts.slice(0, -1).join("-");
   const status = seatState[selectedSeat] ?? STATUS.UNAVAILABLE;
 
   return (
@@ -85,7 +89,7 @@ export default function SeatPanel3D({
         <button className="sp3d-btn-clear" onClick={onClear}>Clear Selection</button>
       </div>
       <p className="sp3d-note">Availability refreshes for your selected time. A booking is confirmed only after the SeatSpace API accepts it.</p>
-      <div className="sp3d-nav">📍 <strong>{selectedSeat}</strong> destination coordinates are ready. Route guidance is not available yet.</div>
+      <div className="sp3d-nav">📍 After booking, open My Bookings and choose Navigate to my seat.</div>
     </div>
   );
 }

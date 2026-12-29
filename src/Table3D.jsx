@@ -26,7 +26,14 @@ export default function Table3D({ tableData, seatState, selectedSeat, selectedTa
       onPointerEnter={() => { document.body.style.cursor = "pointer"; }}
       onPointerLeave={() => { document.body.style.cursor = "auto"; }}
     >
+      <group rotation={[0, tableData.rotation ?? 0, 0]}>
       {/* Table top */}
+      {tableData.displayTable !== false && (tableData.round ? (
+        <mesh castShadow receiveShadow position={[0, tableH, 0]}>
+          <cylinderGeometry args={[Math.max(tw, td), Math.max(tw, td), tableThick, 24]} />
+          <meshStandardMaterial color={selectedTable === id ? "#ffd07a" : tableColor} roughness={0.5} metalness={0.05} />
+        </mesh>
+      ) : (
         <mesh
           castShadow
           receiveShadow
@@ -35,9 +42,10 @@ export default function Table3D({ tableData, seatState, selectedSeat, selectedTa
         <boxGeometry args={[tw * 2, tableThick, td * 2]} />
           <meshStandardMaterial color={selectedTable === id ? "#ffd07a" : tableColor} roughness={0.5} metalness={0.05} />
       </mesh>
+      ))}
 
       {/* 4 table legs */}
-      {[
+      {tableData.displayTable !== false && !tableData.round && [
         [-tw + 0.12,  td - 0.12],
         [ tw - 0.12,  td - 0.12],
         [-tw + 0.12, -td + 0.12],
@@ -50,11 +58,12 @@ export default function Table3D({ tableData, seatState, selectedSeat, selectedTa
       ))}
 
       {/* Table label */}
-      <MapLabel3D text={label} position={[0, tableH + 0.26, 0]} size={[tw * 1.72, td * 1.55]} color="#172033" fontSize={55} />
+      {label?.trim() && <MapLabel3D text={label} position={[0, tableH + 0.26, 0]} size={[Math.max(tw * 1.72, 0.3), Math.max(td * 1.55, 0.3)]} color="#172033" fontSize={55} />}
+      </group>
 
       {/* Chairs (and optional monitors) */}
       {chairPositions.map(([cx, cz, rotationY = 0], idx) => {
-        const seatId = `${id}-S${idx + 1}`;
+        const seatId = tableData.seatRecords?.[idx]?.id ?? `${id}-S${idx + 1}`;
         const st = seatState[seatId] ?? STATUS.AVAILABLE;
         return (
           <group key={seatId}>

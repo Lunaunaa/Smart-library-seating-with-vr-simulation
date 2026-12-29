@@ -1,15 +1,46 @@
 import { useEffect, useRef, useState } from "react";
+import { apiRequest } from "./api";
 import "./UnityLibraryPage.css";
 
 const PLAYER_URL = "/unity-player.html";
 const LOADER_URL = "/unity/Build/unity.loader.js";
 const PLAYER_TIMEOUT_MS = 180_000;
 
-export default function UnityLibraryPage({ user, onHome, onOpenMap, onOpenBookings, onProfile, onLogout, onSignIn }) {
+export default function UnityLibraryPage({ user, bookingId, navigationStart = "entrance", onHome, onOpenMap, onOpenBookings, onProfile, onLogout, onSignIn }) {
   const [playerState, setPlayerState] = useState("checking");
   const [playerMessage, setPlayerMessage] = useState("Checking the Unity WebGL build…");
   const [frameKey, setFrameKey] = useState(0);
   const timeoutRef = useRef(null);
+  const [layoutNotice, setLayoutNotice] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    let checking = false;
+    let versions = null;
+    async function checkLayouts() {
+      if (checking || document.visibilityState !== "visible") return;
+      checking = true;
+      try {
+        const results = await Promise.all([3, 4].map((floor) => apiRequest(`/api/floors/${floor}/layout/version`)));
+        if (!active) return;
+        const next = results.map((result) => String(result.layoutVersion)).join(",");
+        if (versions !== null && next !== versions) {
+          setLayoutNotice("The library layout changed. The virtual library has reloaded with the latest layout.");
+          setPlayerState("checking");
+          setPlayerMessage("Refreshing the virtual library layout…");
+          setFrameKey((value) => value + 1);
+        }
+        versions = next;
+      } catch { /* Retry when the connection returns. */ }
+      finally { checking = false; }
+    }
+    checkLayouts();
+    const timer = window.setInterval(checkLayouts, 20_000);
+    window.addEventListener("focus", checkLayouts);
+    window.addEventListener("online", checkLayouts);
+    document.addEventListener("visibilitychange", checkLayouts);
+    return () => { active = false; window.clearInterval(timer); window.removeEventListener("focus", checkLayouts); window.removeEventListener("online", checkLayouts); document.removeEventListener("visibilitychange", checkLayouts); };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -76,17 +107,18 @@ export default function UnityLibraryPage({ user, onHome, onOpenMap, onOpenBookin
       </header>
 
       <section className="unity-page-intro">
-        <p className="tagline">RVCE LIBRARY · THIRD FLOOR</p>
+        <p className="tagline">RVCE LIBRARY · THIRD & FOURTH FLOORS</p>
         <h1>Virtual Library</h1>
         <p>Walk through the generated floor, click a chair, check its live status and reserve it through SeatSpace.</p>
       </section>
+      {layoutNotice && <p role="status">{layoutNotice}</p>}
 
       {showFrame ? <section className="unity-player-shell" aria-busy={playerState !== "ready"}>
         <iframe
           key={frameKey}
           className="unity-player-frame"
-          title="SeatSpace third-floor virtual library"
-          src={PLAYER_URL}
+          title="SeatSpace virtual library"
+          src={bookingId ? `${PLAYER_URL}?bookingId=${encodeURIComponent(bookingId)}&start=${encodeURIComponent(navigationStart)}` : PLAYER_URL}
           allow="fullscreen; gamepad"
           onError={() => {
             setPlayerState("failed");

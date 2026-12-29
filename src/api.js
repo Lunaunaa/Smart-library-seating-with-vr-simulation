@@ -10,6 +10,6 @@ export async function apiRequest(path, options = {}) {
 
   if (response.status === 204) return null;
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.error || "The request could not be completed.");
+  if (!response.ok) throw Object.assign(new Error(payload.error || "The request could not be completed."), { status: response.status, code: payload.code });
   return payload;
 }

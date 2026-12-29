@@ -4,11 +4,40 @@ import { OrbitControls, OrthographicCamera, PerspectiveCamera } from "@react-thr
 import { useThree, useFrame } from "@react-three/fiber";
 import FloorScene3D      from "./FloorScene3D";
 import SeatPanel3D       from "./SeatPanel3D";
-import { floor3, buildSeatState, STATUS } from "./scene3DData";
+import { floor3, floor4, buildSeatState, STATUS } from "./scene3DData";
 import { apiRequest } from "./api";
 import "./LibraryMap3D.css";
 
-function CameraFit({ view, cameraPosition, target, controlsRef }) {
+function mapSnapshot(response, localFloor, floorNumber) {
+  const { label, layout, tables } = response;
+  const labels = new Map();
+  for (const table of tables) {
+    const name = table.label?.trim();
+    if (name) labels.set(name, (labels.get(name) ?? 0) + 1);
+  }
+  return {
+    id: `floor-${floorNumber}`, label, layoutVersion: Number(response.layoutVersion),
+    floorZones: layout.zones, wallSegments: layout.walls, doors: layout.doors,
+    fences: layout.patioBoundaries, roomLabels: layout.roomLabels, shelves: layout.shelves,
+    plants: layout.plants, entrance: layout.entrance, furniture: layout.furniture,
+    cameraDefault: layout.cameraDefault, fitBounds: layout.fitBounds ?? localFloor.fitBounds ?? [29, 19],
+    tables: tables.map((table) => ({ id: table.id, label: labels.get(table.label?.trim()) === 1 ? table.label : table.id, seats: table.activeSeatCount ?? table.seatCount,
+      seatRecords: table.seats, pos: table.position, size: table.dimensions, rotation: table.rotation ?? 0,
+      outdoor: table.outdoor, round: table.id.startsWith("F4-ROUND"),
+      displayTable: floorNumber === 3 || table.id !== "F4-PERIMETER",
+      chairPositions: table.seats.map(({ position }) => [position.x-table.position[0], position.z-table.position[1], position.rotation]),
+    })),
+  };
+}
+
+function cachedLayout(floor) {
+  try {
+    const value = JSON.parse(localStorage.getItem(`seatspace-layout-v1-${floor}`));
+    return value?.floorNumber === floor && Number.isInteger(Number(value.layoutVersion)) && value.layout?.zones && Array.isArray(value.tables) ? value : null;
+  } catch { return null; }
+}
+
+function CameraFit({ view, cameraPosition, target, controlsRef, fitBounds }) {
   const camera = useThree((state) => state.camera);
   const size = useThree((state) => state.size);
   const fitted = useRef(false);
@@ -21,7 +50,7 @@ function CameraFit({ view, cameraPosition, target, controlsRef }) {
     if (camera.isOrthographicCamera) {
       // Fit the full patio-to-garden span with a small margin. Using both
       // viewport dimensions keeps the plan readable in narrow phone screens.
-      camera.zoom = Math.min(size.width / 28.5, size.height / 18.5) * 0.92;
+      camera.zoom = Math.min(size.width / fitBounds[0], size.height / fitBounds[1]) * 0.92;
       camera.updateProjectionMatrix();
     }
     const controls = controlsRef.current;
@@ -36,7 +65,7 @@ function CameraFit({ view, cameraPosition, target, controlsRef }) {
         camera.updateProjectionMatrix();
       }
     }
-  }, [camera, cameraPosition, controlsRef, size.height, size.width, target, view]);
+  }, [camera, cameraPosition, controlsRef, fitBounds, size.height, size.width, target, view]);
 
   useEffect(() => { fitted.current = false; }, [camera, size.height, size.width, view]);
 
@@ -54,7 +83,7 @@ function CameraFit({ view, cameraPosition, target, controlsRef }) {
       camera.lookAt(...target);
     }
     if (camera.isOrthographicCamera) {
-      camera.zoom = Math.min(size.width / 28.5, size.height / 18.5) * 0.92;
+      camera.zoom = Math.min(size.width / fitBounds[0], size.height / fitBounds[1]) * 0.92;
       camera.updateProjectionMatrix();
     }
     fitted.current = true;
@@ -64,6 +93,7 @@ function CameraFit({ view, cameraPosition, target, controlsRef }) {
 }
 
 export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, initialSelectedSeat, onClearPendingSeat, onOpenBookings }) {
+  const [activeFloorNumber, setActiveFloorNumber] = useState(3);
   const [floorData, setFloorData] = useState(floor3);
   const floor = floorData.label;
   const [seatState, setSeatState] = useState(() => buildSeatState(floor3.tables, {}, STATUS.UNKNOWN));
@@ -87,53 +117,67 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
 
   useEffect(() => {
     let active = true;
-    apiRequest("/api/floors/3/layout")
-      .then(({ label, layout, tables }) => {
-        if (!active) return;
-        const apiTables = tables.map((table) => ({
-          id: table.id,
-          label: table.label,
-          seats: table.seatCount,
-          pos: table.position,
-          size: table.dimensions,
-          outdoor: table.outdoor,
-          chairPositions: table.seats.map(({ position }) => [
-            position.x - table.position[0],
-            position.z - table.position[1],
-            position.rotation,
-          ]),
-        }));
-        setFloorData({
-          id: "floor-3",
-          label,
-          floorZones: layout.zones,
-          wallSegments: layout.walls,
-          doors: layout.doors,
-          fences: layout.patioBoundaries,
-          roomLabels: layout.roomLabels,
-          shelves: layout.shelves,
-          plants: layout.plants,
-          entrance: layout.entrance,
-          furniture: layout.furniture,
-          cameraDefault: layout.cameraDefault,
-          tables: apiTables,
-        });
-        setSeatState(buildSeatState(apiTables, {}, STATUS.UNKNOWN));
+    let loadingLayout = false;
+    let knownVersion = null;
+    const localFloor = activeFloorNumber === 4 ? floor4 : floor3;
+    const cached = cachedLayout(activeFloorNumber);
+    const initial = cached ? mapSnapshot(cached, localFloor, activeFloorNumber) : localFloor;
+    setFloorData(initial);
+    setSeatState(buildSeatState(initial.tables, {}, STATUS.UNKNOWN));
+    setSelectedSeat(null);
+    setSelectedTable(null);
+    setBookingError("");
+    setBookingSuccess("");
+    setLayoutError("");
+    setAvailabilityError("");
+    const loadLatestLayout = async () => {
+      if (loadingLayout) return;
+      loadingLayout = true;
+      try {
+        const versionResult = await apiRequest(`/api/floors/${activeFloorNumber}/layout/version`);
+        const nextVersion = Number(versionResult.layoutVersion);
+        if (!Number.isInteger(nextVersion) || (knownVersion !== null && nextVersion === knownVersion)) return;
+        const response = await apiRequest(`/api/floors/${activeFloorNumber}/layout`);
+        if (!active || Number(response.layoutVersion) < nextVersion) return;
+        const mapped = mapSnapshot(response, localFloor, activeFloorNumber);
+        // Only server responses are cached. The cache never writes to the API.
+        try { localStorage.setItem(`seatspace-layout-v1-${activeFloorNumber}`, JSON.stringify(response)); } catch { /* Storage may be disabled. */ }
+        setFloorData(mapped);
+        setSeatState(buildSeatState(mapped.tables, {}, STATUS.UNKNOWN));
+        knownVersion = Number(response.layoutVersion);
         setLayoutError("");
-      })
-      .catch((error) => {
-        if (active) setLayoutError(error.message);
-      });
-    return () => { active = false; };
-  }, []);
+      } catch (error) {
+        if (active && knownVersion === null) setLayoutError(error.message);
+      } finally { loadingLayout = false; }
+    };
+    const refreshWhenVisible = () => { if (document.visibilityState === "visible") loadLatestLayout(); };
+    loadLatestLayout();
+    const timer = window.setInterval(loadLatestLayout, 15_000);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    window.addEventListener("focus", refreshWhenVisible);
+    window.addEventListener("online", refreshWhenVisible);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+      window.removeEventListener("focus", refreshWhenVisible);
+      window.removeEventListener("online", refreshWhenVisible);
+    };
+  }, [activeFloorNumber]);
 
   useEffect(() => {
-    if (!initialSelectedSeat || seatState[initialSelectedSeat] !== STATUS.AVAILABLE) return;
-    selectedSeatRef.current = initialSelectedSeat;
+    const seatId = typeof initialSelectedSeat === "string" ? initialSelectedSeat : initialSelectedSeat?.seatId;
+    const pendingFloor = typeof initialSelectedSeat === "object" && initialSelectedSeat ? initialSelectedSeat.floorNumber : null;
+    if (pendingFloor && pendingFloor !== activeFloorNumber) {
+      setActiveFloorNumber(pendingFloor);
+      return;
+    }
+    if (!seatId || seatState[seatId] !== STATUS.AVAILABLE) return;
+    selectedSeatRef.current = seatId;
     setSelectedTable(null);
-    setSelectedSeat(initialSelectedSeat);
+    setSelectedSeat(seatId);
     onClearPendingSeat?.();
-  }, [initialSelectedSeat, onClearPendingSeat, seatState]);
+  }, [activeFloorNumber, initialSelectedSeat, onClearPendingSeat, seatState]);
 
   const refreshAvailability = useCallback(async (startAt, endAt) => {
     if (startAt && endAt) availabilityRange.current = { startAt, endAt };
@@ -142,7 +186,7 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
       ? `?startAt=${encodeURIComponent(startAt)}&endAt=${encodeURIComponent(endAt)}`
       : "";
     try {
-      const { seats } = await apiRequest(`/api/floors/3/availability${query}`);
+      const { seats } = await apiRequest(`/api/floors/${activeFloorNumber}/availability${query}`);
       if (requestId !== availabilityRequest.current) return;
       const statuses = Object.fromEntries(seats.map(({ seatId, status }) => [seatId, status]));
       const nextState = buildSeatState(floorData.tables, statuses);
@@ -153,7 +197,7 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
       setSeatState(buildSeatState(floorData.tables, {}, STATUS.UNKNOWN));
       setAvailabilityError(`${error.message} Seat availability is hidden until the API is available.`);
     }
-  }, [floorData.tables]);
+  }, [activeFloorNumber, floorData.tables]);
 
   useEffect(() => {
     const refresh = () => {
@@ -192,6 +236,11 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
     setSelectedTable(table);
   }, [floorData.tables]);
 
+  const selectedSeatDetails = selectedSeat
+    ? floorData.tables.flatMap((table) => (table.seatRecords ?? []).map((seat) => ({ table, seat })))
+      .find(({ seat }) => seat.id === selectedSeat)
+    : null;
+
   // ── Clear selection ───────────────────────────────────────────────────────
   const clearSelection = useCallback(() => {
     selectedSeatRef.current = null;
@@ -203,7 +252,7 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
     setBookingError("");
     setBookingSuccess("");
     if (!isAuthenticated) {
-      onRequireLogin?.(seatId);
+      onRequireLogin?.(seatId, activeFloorNumber);
       return;
     }
     try {
@@ -223,7 +272,7 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
     } catch (error) {
       setBookingError(error.message);
     }
-  }, [isAuthenticated, onRequireLogin, refreshAvailability]);
+  }, [activeFloorNumber, isAuthenticated, onRequireLogin, refreshAvailability]);
 
   // ── Seat stats ────────────────────────────────────────────────────────────
   const vals = Object.values(seatState);
@@ -268,10 +317,18 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
       {/* ── Top bar ── */}
       <div className="lm3d-topbar">
         <div className="lm3d-title-group">
-          <span className="lm3d-tagline">RVCE LIBRARY · 3RD FLOOR</span>
+          <span className="lm3d-tagline">RVCE LIBRARY · {activeFloorNumber === 3 ? "3RD" : "4TH"} FLOOR</span>
           <h1 className="lm3d-title">SeatSpace</h1>
         </div>
         <div className="lm3d-controls">
+          <div className="lm3d-floor-btns" role="group" aria-label="Choose library floor">
+            {[3, 4].map((floorNumber) => <button
+              key={floorNumber}
+              className={`lm3d-btn sm ${activeFloorNumber === floorNumber ? "active" : ""}`}
+              aria-pressed={activeFloorNumber === floorNumber}
+              onClick={() => setActiveFloorNumber(floorNumber)}
+            >{floorNumber === 3 ? "3rd Floor" : "4th Floor"}</button>)}
+          </div>
           {/* View toggle */}
           <div className="lm3d-view-btns">
             <button
@@ -312,7 +369,7 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
             {view === "top"
               ? <OrthographicCamera makeDefault position={cameraPos} near={0.1} far={400} zoom={1} />
               : <PerspectiveCamera makeDefault position={cameraPos} fov={42} near={0.1} far={400} />}
-            <CameraFit view={view} cameraPosition={cameraPos} target={target3D} controlsRef={orbitRef} />
+            <CameraFit view={view} cameraPosition={cameraPos} target={target3D} controlsRef={orbitRef} fitBounds={floorData.fitBounds ?? [29, 19]} />
             <color attach="background" args={["#e6f7fc"]} />
             {/* Lighting */}
             <ambientLight intensity={0.55} />
@@ -381,14 +438,17 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
               <p>{selectedTable.seats} individual seats · click a seat ID to inspect its live status.</p>
               <div className="sp3d-table-seats">
                 {selectedTable.chairPositions.map((_, index) => {
-                  const seatId = `${selectedTable.id}-S${index + 1}`;
+                  const seatRecord = selectedTable.seatRecords?.[index];
+                  const seatId = seatRecord?.id ?? `${selectedTable.id}-S${index + 1}`;
                   const status = seatState[seatId] ?? STATUS.UNKNOWN;
-                  return <button key={seatId} className={`sp3d-table-seat st-${status}`} onClick={() => handleSelect(seatId)}>{seatId} · {status}</button>;
+                  return <button key={seatId} className={`sp3d-table-seat st-${status}`} onClick={() => handleSelect(seatId)}>{selectedTable.label} · S{seatRecord?.number ?? index + 1} · {status}</button>;
                 })}
               </div>
             </div>
           ) : <SeatPanel3D
             selectedSeat={selectedSeat}
+            tableLabel={selectedSeatDetails?.table.label}
+            seatLabel={selectedSeatDetails ? `S${selectedSeatDetails.seat.number}` : undefined}
             floor={floor}
             seatState={seatState}
             onClear={clearSelection}
@@ -404,7 +464,7 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
             <div className="lm3d-no-sel">
               <span>🪑</span>
               <p>{availabilityError || layoutError || "Tap an available blue chair to view its seat details."}</p>
-              <p style={{fontSize:"12px",color:"#94a3b8",marginTop:"8px"}}>{layoutError ? "Showing the locally cached third-floor drawing." : "Layout and availability are read from the SeatSpace API."}</p>
+              <p style={{fontSize:"12px",color:"#94a3b8",marginTop:"8px"}}>{layoutError ? `Showing the local ${activeFloorNumber === 3 ? "third" : "fourth"}-floor drawing.` : "Layout and availability are read from the SeatSpace API."}</p>
             </div>
           )}
         </div>

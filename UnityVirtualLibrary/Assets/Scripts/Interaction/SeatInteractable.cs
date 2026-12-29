@@ -45,6 +45,8 @@ public sealed class SeatInteractable : MonoBehaviour
         ApplyVisualState();
     }
 
+    public void RebindTable(string tableId) { TableId = tableId; }
+
     public void SetSelected(bool selected)
     {
         IsSelected = selected;

@@ -1,0 +1,1654 @@
+{
+  "floorNumber": 4,
+  "label": "4th Floor",
+  "unitsPerPixel": 0.02,
+  "coordinateNotes": "Coordinates use Three.js ground-plane x/z units. Positive z points down the approved top-down drawing.",
+  "layout": {
+    "zones": [
+      {
+        "id": "upper-study",
+        "x": 0.8700000000000001,
+        "z": -6.59,
+        "w": 14.38,
+        "d": 6.66,
+        "color": "#fff3d9"
+      },
+      {
+        "id": "main-library",
+        "x": -2.99,
+        "z": 2.49,
+        "w": 15.5,
+        "d": 11.46,
+        "color": "#fff3d9"
+      },
+      {
+        "id": "east-passage",
+        "x": 6.76,
+        "z": 2.9299999999999997,
+        "w": 4,
+        "d": 7.82,
+        "color": "#fff3d9"
+      },
+      {
+        "id": "bag-area",
+        "x": -12,
+        "z": -0.44999999999999996,
+        "w": 3,
+        "d": 5.14,
+        "color": "#fff3d9"
+      },
+      {
+        "id": "hod-office",
+        "x": 11.280000000000001,
+        "z": 5.77,
+        "w": 5.04,
+        "d": 2.02,
+        "color": "#e9f5f4"
+      },
+      {
+        "id": "washroom",
+        "x": 9,
+        "z": 7.6899999999999995,
+        "w": 9.6,
+        "d": 1.7,
+        "color": "#eee9e1"
+      }
+    ],
+    "walls": [
+      {
+        "x1": -5.96,
+        "z1": -9.92,
+        "x2": 7.4,
+        "z2": -9.92
+      },
+      {
+        "x1": 7.4,
+        "z1": -9.92,
+        "x2": 8.02,
+        "z2": -9.54
+      },
+      {
+        "x1": 8.02,
+        "z1": -9.54,
+        "x2": 8.02,
+        "z2": -3.7
+      },
+      {
+        "x1": 8.02,
+        "z1": -3.7,
+        "x2": 7.48,
+        "z2": -3.26
+      },
+      {
+        "x1": 7.48,
+        "z1": -3.26,
+        "x2": -0.4,
+        "z2": -3.26
+      },
+      {
+        "x1": -2.3,
+        "z1": -3.26,
+        "x2": -6,
+        "z2": -3.26
+      },
+      {
+        "x1": -6,
+        "z1": -3.26,
+        "x2": -6.44,
+        "z2": -3.74
+      },
+      {
+        "x1": -6.44,
+        "z1": -3.74,
+        "x2": -6.44,
+        "z2": -9.44
+      },
+      {
+        "x1": -6.44,
+        "z1": -9.44,
+        "x2": -5.96,
+        "z2": -9.92
+      },
+      {
+        "x1": -13.5,
+        "z1": -3.02,
+        "x2": -12.4,
+        "z2": -3.02
+      },
+      {
+        "x1": -10.74,
+        "z1": -3.02,
+        "x2": -4.04,
+        "z2": -3.02
+      },
+      {
+        "x1": -13.5,
+        "z1": -3.02,
+        "x2": -13.5,
+        "z2": 1.5
+      },
+      {
+        "x1": -13.5,
+        "z1": 1.5,
+        "x2": -13.08,
+        "z2": 2.06
+      },
+      {
+        "x1": -13.08,
+        "z1": 2.06,
+        "x2": -11.48,
+        "z2": 2.06
+      },
+      {
+        "x1": -11.48,
+        "z1": 2.06,
+        "x2": -10.9,
+        "z2": 1.7
+      },
+      {
+        "x1": -10.9,
+        "z1": 1.7,
+        "x2": -10.5,
+        "z2": 1.08
+      },
+      {
+        "x1": -10.64,
+        "z1": -2.98,
+        "x2": -7.48,
+        "z2": -2.98
+      },
+      {
+        "x1": -7.48,
+        "z1": -2.98,
+        "x2": -7.48,
+        "z2": -0.98
+      },
+      {
+        "x1": -10.64,
+        "z1": -0.98,
+        "x2": -9.98,
+        "z2": -0.98
+      },
+      {
+        "x1": -8.92,
+        "z1": -0.98,
+        "x2": -7.48,
+        "z2": -0.98
+      },
+      {
+        "x1": -7.12,
+        "z1": -2.98,
+        "x2": -4.04,
+        "z2": -2.98
+      },
+      {
+        "x1": -7.12,
+        "z1": -2.98,
+        "x2": -7.12,
+        "z2": -0.98
+      },
+      {
+        "x1": -7.12,
+        "z1": -0.98,
+        "x2": -6.48,
+        "z2": -0.98
+      },
+      {
+        "x1": -5.42,
+        "z1": -0.98,
+        "x2": -4.04,
+        "z2": -0.98
+      },
+      {
+        "x1": -4.04,
+        "z1": -2.98,
+        "x2": -4.04,
+        "z2": -0.98
+      },
+      {
+        "x1": 0.58,
+        "z1": -3.22,
+        "x2": 0.58,
+        "z2": -1.06
+      },
+      {
+        "x1": 1.78,
+        "z1": -3.22,
+        "x2": 1.78,
+        "z2": -0.98
+      },
+      {
+        "x1": 1.78,
+        "z1": -0.98,
+        "x2": 4.76,
+        "z2": -0.98
+      },
+      {
+        "x1": 4.76,
+        "z1": -0.98,
+        "x2": 8.04,
+        "z2": -0.98
+      },
+      {
+        "x1": 8.04,
+        "z1": -0.98,
+        "x2": 8.04,
+        "z2": 1.66
+      },
+      {
+        "x1": 8.04,
+        "z1": 1.66,
+        "x2": 8.76,
+        "z2": 1.66
+      },
+      {
+        "x1": 8.76,
+        "z1": 1.66,
+        "x2": 8.76,
+        "z2": 6.78
+      },
+      {
+        "x1": 8.76,
+        "z1": 6.78,
+        "x2": 13.8,
+        "z2": 6.78
+      },
+      {
+        "x1": 13.8,
+        "z1": 6.78,
+        "x2": 13.8,
+        "z2": 0.08
+      },
+      {
+        "x1": 13.8,
+        "z1": 0.08,
+        "x2": 9.4,
+        "z2": 0.08
+      },
+      {
+        "x1": 9.4,
+        "z1": 0.08,
+        "x2": 8.84,
+        "z2": 0.52
+      },
+      {
+        "x1": 8.84,
+        "z1": 0.52,
+        "x2": 8.84,
+        "z2": 4.32
+      },
+      {
+        "x1": 8.84,
+        "z1": 4.32,
+        "x2": 9.3,
+        "z2": 4.76
+      },
+      {
+        "x1": 9.3,
+        "z1": 4.76,
+        "x2": 13.8,
+        "z2": 4.76
+      },
+      {
+        "x1": 4.2,
+        "z1": 6.84,
+        "x2": 4.86,
+        "z2": 6.84
+      },
+      {
+        "x1": 6,
+        "z1": 6.84,
+        "x2": 13.8,
+        "z2": 6.84
+      },
+      {
+        "x1": 4.2,
+        "z1": 6.84,
+        "x2": 4.2,
+        "z2": 8.24
+      },
+      {
+        "x1": 4.2,
+        "z1": 8.24,
+        "x2": 4.6,
+        "z2": 8.54
+      },
+      {
+        "x1": 4.6,
+        "z1": 8.54,
+        "x2": 13.8,
+        "z2": 8.54
+      },
+      {
+        "x1": -10.74,
+        "z1": 8.22,
+        "x2": -3.08,
+        "z2": 8.22
+      },
+      {
+        "x1": -0.54,
+        "z1": 8.22,
+        "x2": 2.68,
+        "z2": 8.22
+      },
+      {
+        "x1": 2.68,
+        "z1": 8.22,
+        "x2": 3.6,
+        "z2": 8.54
+      }
+    ],
+    "doors": [
+      {
+        "id": "floor4-main-entry",
+        "x": -1.8,
+        "z": -3.24,
+        "width": 1.15,
+        "rotation": 0
+      },
+      {
+        "id": "floor4-bag",
+        "x": -10.72,
+        "z": -0.44,
+        "width": 0.9,
+        "rotation": 1.5707963267948966
+      },
+      {
+        "id": "floor4-office-1",
+        "x": -9.44,
+        "z": -0.98,
+        "width": 0.9,
+        "rotation": 3.141592653589793
+      },
+      {
+        "id": "floor4-office-2",
+        "x": -5.96,
+        "z": -0.98,
+        "width": 0.9,
+        "rotation": 3.141592653589793
+      },
+      {
+        "id": "floor4-hod",
+        "x": 8.84,
+        "z": 2.8,
+        "width": 0.95,
+        "rotation": 1.5707963267948966
+      },
+      {
+        "id": "floor4-washroom",
+        "x": 5.4,
+        "z": 6.84,
+        "width": 0.9,
+        "rotation": 0
+      }
+    ],
+    "patioBoundaries": [],
+    "roomLabels": [
+      {
+        "id": "bag",
+        "label": "Bag Area",
+        "x": -11.98,
+        "z": -0.46,
+        "color": "#1737b5"
+      },
+      {
+        "id": "office-1",
+        "label": "Office",
+        "x": -9,
+        "z": -1.9,
+        "color": "#1737b5"
+      },
+      {
+        "id": "office-2",
+        "label": "Office",
+        "x": -5.6,
+        "z": -1.9,
+        "color": "#1737b5"
+      },
+      {
+        "id": "hod",
+        "label": "Librarian / Library\nHOD Office",
+        "x": 11.3,
+        "z": 5.58,
+        "color": "#1737b5"
+      },
+      {
+        "id": "washroom",
+        "label": "Washroom",
+        "x": 9,
+        "z": 7.72,
+        "color": "#1737b5"
+      }
+    ],
+    "shelves": [
+      {
+        "x": -5.14,
+        "z": 2.88,
+        "w": 1.42,
+        "d": 4.25
+      },
+      {
+        "x": -12.86,
+        "z": -0.44,
+        "w": 0.34,
+        "d": 2.7
+      },
+      {
+        "x": -4.44,
+        "z": -9.34,
+        "w": 11.8,
+        "d": 0.3
+      }
+    ],
+    "plants": [
+      {
+        "x": -5.48,
+        "z": -9.28,
+        "scale": 0.8
+      },
+      {
+        "x": 6.52,
+        "z": -9.28,
+        "scale": 0.8
+      },
+      {
+        "x": -5.6,
+        "z": -4.28,
+        "scale": 0.8
+      },
+      {
+        "x": 6.48,
+        "z": -4.28,
+        "scale": 0.8
+      },
+      {
+        "x": -3.54,
+        "z": -2.88,
+        "scale": 0.8
+      },
+      {
+        "x": 0.02,
+        "z": -2.88,
+        "scale": 0.8
+      },
+      {
+        "x": -9.74,
+        "z": 1.02,
+        "scale": 0.8
+      },
+      {
+        "x": -9.64,
+        "z": 2.9,
+        "scale": 0.8
+      },
+      {
+        "x": -9.62,
+        "z": 4.54,
+        "scale": 0.8
+      },
+      {
+        "x": -3.56,
+        "z": 1.74,
+        "scale": 0.8
+      },
+      {
+        "x": -0.04,
+        "z": 1.74,
+        "scale": 0.8
+      },
+      {
+        "x": -3.56,
+        "z": 7.36,
+        "scale": 0.8
+      },
+      {
+        "x": 0,
+        "z": 7.36,
+        "scale": 0.8
+      },
+      {
+        "x": 9.5,
+        "z": 0.86,
+        "scale": 0.8
+      },
+      {
+        "x": 12.96,
+        "z": 0.86,
+        "scale": 0.8
+      },
+      {
+        "x": 12.92,
+        "z": 4.2,
+        "scale": 0.8
+      }
+    ],
+    "entrance": {
+      "pos": [
+        -1.8,
+        8.5
+      ],
+      "label": "Entrance"
+    },
+    "furniture": {
+      "reception": {
+        "pos": [
+          2.5,
+          -0.44
+        ],
+        "size": [
+          4.7,
+          1.1
+        ]
+      },
+      "sofa": null,
+      "screen": {
+        "pos": [
+          7.1,
+          -6.8
+        ],
+        "size": [
+          1.25,
+          3.2
+        ]
+      }
+    },
+    "cameraDefault": {
+      "position": [
+        0,
+        22,
+        28
+      ],
+      "target": [
+        0,
+        0,
+        0
+      ]
+    },
+    "fitBounds": [
+      30,
+      21
+    ],
+    "designNotes": "Reference-derived proportions. Physical table labels and measured dimensions are not supplied in the image; F4 codes are stable internal IDs, and table counts are inferred from visible furniture silhouettes."
+  },
+  "tables": [
+    {
+      "id": "F4-UPPER-1",
+      "label": "",
+      "seatCount": 6,
+      "position": [
+        -2.24,
+        -7.5
+      ],
+      "dimensions": [
+        0.95,
+        1.26
+      ],
+      "outdoor": false,
+      "seats": [
+        {
+          "id": "F4-UPPER-1-S1",
+          "number": 1,
+          "position": {
+            "x": -3.16,
+            "z": -8.4,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-UPPER-1-S2",
+          "number": 2,
+          "position": {
+            "x": -3.16,
+            "z": -7.54,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-UPPER-1-S3",
+          "number": 3,
+          "position": {
+            "x": -3.16,
+            "z": -6.68,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-UPPER-1-S4",
+          "number": 4,
+          "position": {
+            "x": -1.32,
+            "z": -8.4,
+            "rotation": 1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-UPPER-1-S5",
+          "number": 5,
+          "position": {
+            "x": -1.32,
+            "z": -7.54,
+            "rotation": 1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-UPPER-1-S6",
+          "number": 6,
+          "position": {
+            "x": -1.32,
+            "z": -6.68,
+            "rotation": 1.5707963267948966
+          }
+        }
+      ]
+    },
+    {
+      "id": "F4-UPPER-2",
+      "label": "",
+      "seatCount": 6,
+      "position": [
+        -2.24,
+        -5.16
+      ],
+      "dimensions": [
+        0.95,
+        0.91
+      ],
+      "outdoor": false,
+      "seats": [
+        {
+          "id": "F4-UPPER-2-S1",
+          "number": 1,
+          "position": {
+            "x": -3.16,
+            "z": -5.8,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-UPPER-2-S2",
+          "number": 2,
+          "position": {
+            "x": -3.16,
+            "z": -5.16,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-UPPER-2-S3",
+          "number": 3,
+          "position": {
+            "x": -3.16,
+            "z": -4.52,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-UPPER-2-S4",
+          "number": 4,
+          "position": {
+            "x": -1.32,
+            "z": -5.8,
+            "rotation": 1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-UPPER-2-S5",
+          "number": 5,
+          "position": {
+            "x": -1.32,
+            "z": -5.16,
+            "rotation": 1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-UPPER-2-S6",
+          "number": 6,
+          "position": {
+            "x": -1.32,
+            "z": -4.52,
+            "rotation": 1.5707963267948966
+          }
+        }
+      ]
+    },
+    {
+      "id": "F4-UPPER-3",
+      "label": "",
+      "seatCount": 6,
+      "position": [
+        3,
+        -7.5
+      ],
+      "dimensions": [
+        0.95,
+        1.26
+      ],
+      "outdoor": false,
+      "seats": [
+        {
+          "id": "F4-UPPER-3-S1",
+          "number": 1,
+          "position": {
+            "x": 2.08,
+            "z": -8.4,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-UPPER-3-S2",
+          "number": 2,
+          "position": {
+            "x": 2.08,
+            "z": -7.54,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-UPPER-3-S3",
+          "number": 3,
+          "position": {
+            "x": 2.08,
+            "z": -6.68,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-UPPER-3-S4",
+          "number": 4,
+          "position": {
+            "x": 3.92,
+            "z": -8.4,
+            "rotation": 1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-UPPER-3-S5",
+          "number": 5,
+          "position": {
+            "x": 3.92,
+            "z": -7.54,
+            "rotation": 1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-UPPER-3-S6",
+          "number": 6,
+          "position": {
+            "x": 3.92,
+            "z": -6.68,
+            "rotation": 1.5707963267948966
+          }
+        }
+      ]
+    },
+    {
+      "id": "F4-UPPER-4",
+      "label": "",
+      "seatCount": 6,
+      "position": [
+        3,
+        -5.16
+      ],
+      "dimensions": [
+        0.95,
+        0.91
+      ],
+      "outdoor": false,
+      "seats": [
+        {
+          "id": "F4-UPPER-4-S1",
+          "number": 1,
+          "position": {
+            "x": 2.08,
+            "z": -5.8,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-UPPER-4-S2",
+          "number": 2,
+          "position": {
+            "x": 2.08,
+            "z": -5.16,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-UPPER-4-S3",
+          "number": 3,
+          "position": {
+            "x": 2.08,
+            "z": -4.52,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-UPPER-4-S4",
+          "number": 4,
+          "position": {
+            "x": 3.92,
+            "z": -5.8,
+            "rotation": 1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-UPPER-4-S5",
+          "number": 5,
+          "position": {
+            "x": 3.92,
+            "z": -5.16,
+            "rotation": 1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-UPPER-4-S6",
+          "number": 6,
+          "position": {
+            "x": 3.92,
+            "z": -4.52,
+            "rotation": 1.5707963267948966
+          }
+        }
+      ]
+    },
+    {
+      "id": "F4-PERIMETER",
+      "label": "",
+      "seatCount": 31,
+      "position": [
+        0,
+        -6.6
+      ],
+      "dimensions": [
+        0,
+        0
+      ],
+      "outdoor": false,
+      "seats": [
+        {
+          "id": "F4-PERIMETER-S1",
+          "number": 1,
+          "position": {
+            "x": -4.4,
+            "z": -9.3,
+            "rotation": 0
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S2",
+          "number": 2,
+          "position": {
+            "x": -3.44,
+            "z": -9.3,
+            "rotation": 0
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S3",
+          "number": 3,
+          "position": {
+            "x": -2.48,
+            "z": -9.3,
+            "rotation": 0
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S4",
+          "number": 4,
+          "position": {
+            "x": -1.52,
+            "z": -9.3,
+            "rotation": 0
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S5",
+          "number": 5,
+          "position": {
+            "x": -0.56,
+            "z": -9.3,
+            "rotation": 0
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S6",
+          "number": 6,
+          "position": {
+            "x": 0.4,
+            "z": -9.3,
+            "rotation": 0
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S7",
+          "number": 7,
+          "position": {
+            "x": 1.36,
+            "z": -9.3,
+            "rotation": 0
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S8",
+          "number": 8,
+          "position": {
+            "x": 2.32,
+            "z": -9.3,
+            "rotation": 0
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S9",
+          "number": 9,
+          "position": {
+            "x": 3.28,
+            "z": -9.3,
+            "rotation": 0
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S10",
+          "number": 10,
+          "position": {
+            "x": 4.24,
+            "z": -9.3,
+            "rotation": 0
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S11",
+          "number": 11,
+          "position": {
+            "x": 5.2,
+            "z": -9.3,
+            "rotation": 0
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S12",
+          "number": 12,
+          "position": {
+            "x": 6.16,
+            "z": -9.3,
+            "rotation": 0
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S13",
+          "number": 13,
+          "position": {
+            "x": -4.4,
+            "z": -3.96,
+            "rotation": 3.141592653589793
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S14",
+          "number": 14,
+          "position": {
+            "x": -3.34,
+            "z": -3.96,
+            "rotation": 3.141592653589793
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S15",
+          "number": 15,
+          "position": {
+            "x": -2.28,
+            "z": -3.96,
+            "rotation": 3.141592653589793
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S16",
+          "number": 16,
+          "position": {
+            "x": -1.22,
+            "z": -3.96,
+            "rotation": 3.141592653589793
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S17",
+          "number": 17,
+          "position": {
+            "x": -0.16,
+            "z": -3.96,
+            "rotation": 3.141592653589793
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S18",
+          "number": 18,
+          "position": {
+            "x": 0.9,
+            "z": -3.96,
+            "rotation": 3.141592653589793
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S19",
+          "number": 19,
+          "position": {
+            "x": 1.96,
+            "z": -3.96,
+            "rotation": 3.141592653589793
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S20",
+          "number": 20,
+          "position": {
+            "x": 3.02,
+            "z": -3.96,
+            "rotation": 3.141592653589793
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S21",
+          "number": 21,
+          "position": {
+            "x": 4.08,
+            "z": -3.96,
+            "rotation": 3.141592653589793
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S22",
+          "number": 22,
+          "position": {
+            "x": 5.14,
+            "z": -3.96,
+            "rotation": 3.141592653589793
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S23",
+          "number": 23,
+          "position": {
+            "x": 6.2,
+            "z": -3.96,
+            "rotation": 3.141592653589793
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S24",
+          "number": 24,
+          "position": {
+            "x": -5.72,
+            "z": -7.96,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S25",
+          "number": 25,
+          "position": {
+            "x": -5.72,
+            "z": -7.06,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S26",
+          "number": 26,
+          "position": {
+            "x": -5.72,
+            "z": -6.16,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S27",
+          "number": 27,
+          "position": {
+            "x": -5.72,
+            "z": -5.26,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S28",
+          "number": 28,
+          "position": {
+            "x": 6.44,
+            "z": -7.96,
+            "rotation": 1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S29",
+          "number": 29,
+          "position": {
+            "x": 6.44,
+            "z": -7.06,
+            "rotation": 1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S30",
+          "number": 30,
+          "position": {
+            "x": 6.44,
+            "z": -6.16,
+            "rotation": 1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-PERIMETER-S31",
+          "number": 31,
+          "position": {
+            "x": 6.44,
+            "z": -5.26,
+            "rotation": 1.5707963267948966
+          }
+        }
+      ]
+    },
+    {
+      "id": "F4-OPEN-1",
+      "label": "",
+      "seatCount": 6,
+      "position": [
+        -7.96,
+        1.38
+      ],
+      "dimensions": [
+        0.72,
+        1.16
+      ],
+      "outdoor": false,
+      "seats": [
+        {
+          "id": "F4-OPEN-1-S1",
+          "number": 1,
+          "position": {
+            "x": -8.52,
+            "z": 0.58,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-OPEN-1-S2",
+          "number": 2,
+          "position": {
+            "x": -8.52,
+            "z": 1.38,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-OPEN-1-S3",
+          "number": 3,
+          "position": {
+            "x": -8.52,
+            "z": 2.18,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-OPEN-1-S4",
+          "number": 4,
+          "position": {
+            "x": -7.4,
+            "z": 0.58,
+            "rotation": 1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-OPEN-1-S5",
+          "number": 5,
+          "position": {
+            "x": -7.4,
+            "z": 1.38,
+            "rotation": 1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-OPEN-1-S6",
+          "number": 6,
+          "position": {
+            "x": -7.4,
+            "z": 2.18,
+            "rotation": 1.5707963267948966
+          }
+        }
+      ]
+    },
+    {
+      "id": "F4-OPEN-2",
+      "label": "",
+      "seatCount": 6,
+      "position": [
+        -7.96,
+        3.84
+      ],
+      "dimensions": [
+        0.72,
+        1.16
+      ],
+      "outdoor": false,
+      "seats": [
+        {
+          "id": "F4-OPEN-2-S1",
+          "number": 1,
+          "position": {
+            "x": -8.52,
+            "z": 3.04,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-OPEN-2-S2",
+          "number": 2,
+          "position": {
+            "x": -8.52,
+            "z": 3.84,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-OPEN-2-S3",
+          "number": 3,
+          "position": {
+            "x": -8.52,
+            "z": 4.64,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-OPEN-2-S4",
+          "number": 4,
+          "position": {
+            "x": -7.4,
+            "z": 3.04,
+            "rotation": 1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-OPEN-2-S5",
+          "number": 5,
+          "position": {
+            "x": -7.4,
+            "z": 3.84,
+            "rotation": 1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-OPEN-2-S6",
+          "number": 6,
+          "position": {
+            "x": -7.4,
+            "z": 4.64,
+            "rotation": 1.5707963267948966
+          }
+        }
+      ]
+    },
+    {
+      "id": "F4-ROUND-1",
+      "label": "",
+      "seatCount": 4,
+      "position": [
+        -1.78,
+        -1.1
+      ],
+      "dimensions": [
+        0.44,
+        0.44
+      ],
+      "outdoor": false,
+      "seats": [
+        {
+          "id": "F4-ROUND-1-S1",
+          "number": 1,
+          "position": {
+            "x": -1.78,
+            "z": -1.96,
+            "rotation": 0
+          }
+        },
+        {
+          "id": "F4-ROUND-1-S2",
+          "number": 2,
+          "position": {
+            "x": -0.92,
+            "z": -1.1,
+            "rotation": 1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-ROUND-1-S3",
+          "number": 3,
+          "position": {
+            "x": -1.78,
+            "z": -0.24,
+            "rotation": 3.141592653589793
+          }
+        },
+        {
+          "id": "F4-ROUND-1-S4",
+          "number": 4,
+          "position": {
+            "x": -2.64,
+            "z": -1.1,
+            "rotation": -1.5707963267948966
+          }
+        }
+      ]
+    },
+    {
+      "id": "F4-ROUND-2",
+      "label": "",
+      "seatCount": 4,
+      "position": [
+        -1.78,
+        1.38
+      ],
+      "dimensions": [
+        0.44,
+        0.44
+      ],
+      "outdoor": false,
+      "seats": [
+        {
+          "id": "F4-ROUND-2-S1",
+          "number": 1,
+          "position": {
+            "x": -1.78,
+            "z": 0.52,
+            "rotation": 0
+          }
+        },
+        {
+          "id": "F4-ROUND-2-S2",
+          "number": 2,
+          "position": {
+            "x": -0.92,
+            "z": 1.38,
+            "rotation": 1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-ROUND-2-S3",
+          "number": 3,
+          "position": {
+            "x": -1.78,
+            "z": 2.24,
+            "rotation": 3.141592653589793
+          }
+        },
+        {
+          "id": "F4-ROUND-2-S4",
+          "number": 4,
+          "position": {
+            "x": -2.64,
+            "z": 1.38,
+            "rotation": -1.5707963267948966
+          }
+        }
+      ]
+    },
+    {
+      "id": "F4-T1",
+      "label": "T",
+      "seatCount": 4,
+      "position": [
+        6.44,
+        -0.3
+      ],
+      "dimensions": [
+        0.58,
+        0.62
+      ],
+      "outdoor": false,
+      "seats": [
+        {
+          "id": "F4-T1-S1",
+          "number": 1,
+          "position": {
+            "x": 5.48,
+            "z": -0.68,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-T1-S2",
+          "number": 2,
+          "position": {
+            "x": 5.48,
+            "z": 0.08000000000000002,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-T1-S3",
+          "number": 3,
+          "position": {
+            "x": 7.4,
+            "z": -0.68,
+            "rotation": 1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-T1-S4",
+          "number": 4,
+          "position": {
+            "x": 7.4,
+            "z": 0.08000000000000002,
+            "rotation": 1.5707963267948966
+          }
+        }
+      ]
+    },
+    {
+      "id": "F4-T2",
+      "label": "T",
+      "seatCount": 4,
+      "position": [
+        6.44,
+        1.3
+      ],
+      "dimensions": [
+        0.58,
+        0.62
+      ],
+      "outdoor": false,
+      "seats": [
+        {
+          "id": "F4-T2-S1",
+          "number": 1,
+          "position": {
+            "x": 5.48,
+            "z": 0.92,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-T2-S2",
+          "number": 2,
+          "position": {
+            "x": 5.48,
+            "z": 1.68,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-T2-S3",
+          "number": 3,
+          "position": {
+            "x": 7.4,
+            "z": 0.92,
+            "rotation": 1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-T2-S4",
+          "number": 4,
+          "position": {
+            "x": 7.4,
+            "z": 1.68,
+            "rotation": 1.5707963267948966
+          }
+        }
+      ]
+    },
+    {
+      "id": "F4-T3",
+      "label": "T",
+      "seatCount": 4,
+      "position": [
+        6.44,
+        2.92
+      ],
+      "dimensions": [
+        0.58,
+        0.62
+      ],
+      "outdoor": false,
+      "seats": [
+        {
+          "id": "F4-T3-S1",
+          "number": 1,
+          "position": {
+            "x": 5.48,
+            "z": 2.54,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-T3-S2",
+          "number": 2,
+          "position": {
+            "x": 5.48,
+            "z": 3.3,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-T3-S3",
+          "number": 3,
+          "position": {
+            "x": 7.4,
+            "z": 2.54,
+            "rotation": 1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-T3-S4",
+          "number": 4,
+          "position": {
+            "x": 7.4,
+            "z": 3.3,
+            "rotation": 1.5707963267948966
+          }
+        }
+      ]
+    },
+    {
+      "id": "F4-T4",
+      "label": "T",
+      "seatCount": 4,
+      "position": [
+        6.44,
+        4.5
+      ],
+      "dimensions": [
+        0.58,
+        0.62
+      ],
+      "outdoor": false,
+      "seats": [
+        {
+          "id": "F4-T4-S1",
+          "number": 1,
+          "position": {
+            "x": 5.48,
+            "z": 4.12,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-T4-S2",
+          "number": 2,
+          "position": {
+            "x": 5.48,
+            "z": 4.88,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-T4-S3",
+          "number": 3,
+          "position": {
+            "x": 7.4,
+            "z": 4.12,
+            "rotation": 1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-T4-S4",
+          "number": 4,
+          "position": {
+            "x": 7.4,
+            "z": 4.88,
+            "rotation": 1.5707963267948966
+          }
+        }
+      ]
+    },
+    {
+      "id": "F4-T5",
+      "label": "T",
+      "seatCount": 4,
+      "position": [
+        6.44,
+        6.02
+      ],
+      "dimensions": [
+        0.58,
+        0.62
+      ],
+      "outdoor": false,
+      "seats": [
+        {
+          "id": "F4-T5-S1",
+          "number": 1,
+          "position": {
+            "x": 5.48,
+            "z": 5.64,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-T5-S2",
+          "number": 2,
+          "position": {
+            "x": 5.48,
+            "z": 6.4,
+            "rotation": -1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-T5-S3",
+          "number": 3,
+          "position": {
+            "x": 7.4,
+            "z": 5.64,
+            "rotation": 1.5707963267948966
+          }
+        },
+        {
+          "id": "F4-T5-S4",
+          "number": 4,
+          "position": {
+            "x": 7.4,
+            "z": 6.4,
+            "rotation": 1.5707963267948966
+          }
+        }
+      ]
+    }
+  ]
+}
