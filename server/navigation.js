@@ -80,25 +80,30 @@ export function navigationStarts(layout, tables) {
 }
 
 export function planRoute(layout, tables, seatId, startPosition = null) {
+  return routePlanner(layout, tables, seatId)(startPosition);
+}
+
+// Share one reverse search across all candidate starts for this booking.
+export function routePlanner(layout, tables, seatId) {
   const targetTable = tables.find((table) => table.seats.some((seat) => seat.id === seatId));
   const seat = targetTable?.seats.find((item) => item.id === seatId);
-  if (!seat || !layout.entrance?.pos) return null;
+  if (!seat) return () => null;
   const destination = { x: seat.position.x, z: seat.position.z };
-  const entrance = startPosition || { x: layout.entrance.pos[0], z: layout.entrance.pos[1] };
+
   const walkable = createWalkability(layout, tables);
-  if (startPosition && !walkable(startPosition)) return null;
+
   const zones = layout.zones || [];
-  if (!zones.length) return null;
+  if (!zones.length) return () => null;
   const minX = Math.min(...zones.map((z) => z.x - z.w / 2)), maxX = Math.max(...zones.map((z) => z.x + z.w / 2));
   const minZ = Math.min(...zones.map((z) => z.z - z.d / 2)), maxZ = Math.max(...zones.map((z) => z.z + z.d / 2));
   const width = Math.ceil((maxX - minX) / STEP) + 1, height = Math.ceil((maxZ - minZ) / STEP) + 1;
-  if (width * height > 50000) return null;
+  if (width * height > 50000) return () => null;
   const point = (id) => ({ x: minX + (id % width) * STEP, z: minZ + Math.floor(id / width) * STEP });
   const valid = new Uint8Array(width * height);
   for (let id = 0; id < valid.length; id++) valid[id] = walkable(point(id)) ? 1 : 0;
   const near = (p, radius) => Array.from(valid.keys()).filter((id) => valid[id] && distance(point(id), p) <= radius)
     .sort((a, b) => distance(point(a), p) - distance(point(b), p));
-  const noBarrier = (a, b, ignoreTableId = null) => {
+  const noBarrier = (a, b, viewFromAisle = false) => {
     const n = Math.max(1, Math.ceil(distance(a, b) / 0.08));
     for (let i = 0; i <= n; i++) {
       const p = { x: a.x + (b.x - a.x) * i / n, z: a.z + (b.z - a.z) * i / n };
@@ -108,41 +113,56 @@ export function planRoute(layout, tables, seatId, startPosition = null) {
       if (Object.values(layout.furniture || {}).some((f) => f?.pos?.length >= 2 && f?.size?.length >= 2
         && inRect(p, f.pos[0], f.pos[1], f.size[0] / 2, f.size[1] / 2))) return false;
       if ((layout.plants || []).some((plant) => distance(p, plant) < 0.18 * (plant.scale || 1))) return false;
-      if (tables.some((t) => t.id !== ignoreTableId && t.id !== "F4-PERIMETER" && inRect(p, t.position[0], t.position[1], t.dimensions[0], t.dimensions[1], t.rotation || 0))) return false;
-      if (tables.some((t) => t.seats.some((s) => s.id !== seatId && distance(p, s.position) < 0.20))) return false;
+      if (!viewFromAisle && tables.some((t) => t.id !== "F4-PERIMETER" && inRect(p, t.position[0], t.position[1], t.dimensions[0], t.dimensions[1], t.rotation || 0))) return false;
+      if (!viewFromAisle && tables.some((t) => t.seats.some((s) => s.id !== seatId && distance(p, s.position) < 0.20))) return false;
     }
     return true;
   };
-  const starts = near(entrance, 1.25).filter((id) => noBarrier(entrance, point(id))).slice(0, 1);
-  const goals = near(destination, 1.15).filter((id) => {
+  // Adjacent chair centres can be just 14 cm apart. Chairs block
+  // walking, but the camera can look over them from the aisle.
+  const candidates = near(destination, 2.4).filter((id) => {
     const p = point(id);
-    const outward = (p.x-destination.x)*(destination.x-targetTable.position[0]) + (p.z-destination.z)*(destination.z-targetTable.position[1]);
-    return outward >= -0.05 && noBarrier(p, destination, targetTable.id);
+    return noBarrier(p, destination, true);
   });
-  if (!starts.length || !goals.length) return null;
-  const goalSet = new Set(goals), open = new Set(starts), costs = new Map(starts.map((id) => [id, distance(point(id), entrance)]));
-  const parent = new Map(), closed = new Set();
-  const heuristic = (id) => Math.max(0, distance(point(id), destination) - 1.15);
-  let end = null;
-  while (open.size) {
-    let current = null, best = Infinity;
-    for (const id of open) { const score = costs.get(id) + heuristic(id); if (score < best) { best = score; current = id; } }
-    if (goalSet.has(current)) { end = current; break; }
-    open.delete(current); closed.add(current);
-    const x = current % width, z = Math.floor(current / width);
-    for (const [dx, dz] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]) {
-      const nx = x + dx, nz = z + dz;
-      if (nx < 0 || nz < 0 || nx >= width || nz >= height) continue;
-      const next = nz * width + nx;
-      if (!valid[next] || closed.has(next) || !clearSegment(point(current), point(next), walkable)) continue;
-      const cost = costs.get(current) + STEP * Math.hypot(dx, dz);
-      if (cost < (costs.get(next) ?? Infinity)) { costs.set(next, cost); parent.set(next, current); open.add(next); }
+  const goals = candidates.filter(id => distance(point(id), destination) <= 1.15);
+
+  const parent = new Map(goals.map(id => [id, null]));
+  const queue = [...goals];
+  // For disconnected aisles, use the closest visible approach in each
+  // component only after the nearer approaches have been exhausted.
+  let i = 0;
+  for (const candidate of candidates) {
+    if (!parent.has(candidate)) {
+      parent.set(candidate, null);
+      queue.push(candidate);
+    }
+    for (; i < queue.length; i++) {
+      const current = queue[i];
+      const x = current % width, z = Math.floor(current / width);
+      for (const [dx, dz] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]) {
+        const nx = x + dx, nz = z + dz;
+        if (nx < 0 || nz < 0 || nx >= width || nz >= height) continue;
+        const next = nz * width + nx;
+        if (!valid[next] || parent.has(next) || !clearSegment(point(current), point(next), walkable)) continue;
+        parent.set(next, current);
+        queue.push(next);
+      }
     }
   }
-  if (end === null) return null;
-  const raw = [];
-  for (let id = end; id !== undefined; id = parent.get(id)) raw.push(point(id));
-  raw.reverse();
+  return function from(startPosition = null) {
+    if (!startPosition && !layout.entrance?.pos) return null;
+    const entrance = startPosition || { x: layout.entrance.pos[0], z: layout.entrance.pos[1] };
+    if (startPosition && !walkable(startPosition)) return null;
+    const start = near(entrance, 1.25).find(id => startPosition
+      ? clearSegment(entrance, point(id), walkable) : noBarrier(entrance, point(id)));
+    if (!parent.has(start)) return null;
+    const raw = [];
+    for (let id = start; id !== null; id = parent.get(id)) raw.push(point(id));
+    return describeRoute(raw, walkable, destination, targetTable, seatId);
+  };
+}
+
+function describeRoute(raw, walkable, destination, targetTable, seatId) {
   const points = [raw[0]];
   for (let i = 0; i < raw.length - 1;) {
     let j = raw.length - 1;

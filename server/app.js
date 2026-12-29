@@ -12,7 +12,7 @@ import { bookingSchema, bookingWindowError, loginRequestSchema, rvceEmailSchema,
 import { checkInDecision, configuredCheckInGrace } from "./lifecycle.js";
 import { registerLayoutAdminRoutes } from "./layout-admin.js";
 import { isAdministrator, verifyGoogleCredential } from "./google-auth.js";
-import { navigationStarts, planRoute } from "./navigation.js";
+import { navigationStarts, routePlanner } from "./navigation.js";
 import { registerAssistant } from "./assistant.js";
 
 const app = express();
@@ -536,10 +536,13 @@ app.get("/api/navigation/bookings/:id", requireUser, async (req, res) => {
   if (!snapshot.rowCount) return res.status(404).json({ error: "Floor layout not found." });
   const row = snapshot.rows[0];
   const starts = navigationStarts(row.layout, row.tables);
-  if (req.query.listStarts === "1") return res.json({ floorNumber: floor, layoutVersion: String(row.layout_version), starts });
+  const from = routePlanner(row.layout, row.tables, booking.rows[0].seat_id);
+  const routeFor = start => from(start.id === "entrance" ? null : start.position);
+  if (req.query.listStarts === "1") return res.json({ floorNumber: floor, layoutVersion: String(row.layout_version),
+    starts: starts.filter(start => routeFor(start)?.points.length > 1) });
   const start = starts.find((item) => item.id === (req.query.start || "entrance"));
   if (!start) return res.status(422).json({ error: "Choose a current mapped starting point." });
-  const route = planRoute(row.layout, row.tables, booking.rows[0].seat_id, start.id === "entrance" ? null : start.position);
+  const route = routeFor(start);
   if (!route) return res.status(422).json({ error: "No clear route can be calculated from this starting point. Choose another mapped point or ask library staff." });
   res.json({ ...route, floorNumber: floor, layoutVersion: String(row.layout_version), startLabel: start.label });
 });

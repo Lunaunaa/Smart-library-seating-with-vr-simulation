@@ -13,7 +13,7 @@ export default function NavigationStartPage({ bookingId, onUnity, onBack }) {
   useEffect(() => {
     let active = true;
     apiRequest(`/api/navigation/bookings/${encodeURIComponent(bookingId)}?listStarts=1`)
-      .then((result) => { if (active) setData(result); })
+      .then((result) => { if (active) { setData(result); setStart(result.starts[0]?.id ?? ""); } })
       .catch((failure) => { if (active) setError(failure.message); });
     return () => { active = false; };
   }, [bookingId]);
@@ -39,12 +39,13 @@ export default function NavigationStartPage({ bookingId, onUnity, onBack }) {
     <section className="account-card">
       <p className="eyebrow">SeatSpace navigation</p>
       <h1>Choose your starting point</h1>
-      <p>Choose the mapped point where you are starting. Indoor position is not detected automatically. Some points may not have a clear route to your seat.</p>
-      {!data && !error && <p role="status">Loading mapped starting points…</p>}
+      <p>Choose where to begin. Only starting points with a route to your seat are listed.</p>
+      {!data && !error && <p role="status">Finding routes to your seat…</p>}
       {error && <p className="account-error" role="alert">{error}</p>}
-      {data && <form className="account-form" onSubmit={submit}>
+      {data && !data.starts.length && <p role="status">No mapped starting point can reach this seat on floor {data.floorNumber}. Please ask library staff for directions.</p>}
+      {data?.starts.length > 0 && <form className="account-form" onSubmit={submit}>
         <label htmlFor="navigation-start">Floor {data.floorNumber} starting point</label>
-        <select id="navigation-start" value={start} onChange={(event) => setStart(event.target.value)}>
+        <select id="navigation-start" value={start} disabled={busy} onChange={(event) => { setStart(event.target.value); setError(""); }}>
           {data.starts.map((point) => <option key={point.id} value={point.id}>{point.label}</option>)}
         </select>
         <button className="account-primary" type="submit" disabled={busy || !data.starts.length}>{busy ? "Checking route…" : "Start automatic walk"}</button>
