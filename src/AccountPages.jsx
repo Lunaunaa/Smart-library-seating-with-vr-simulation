@@ -34,7 +34,13 @@ export function AuthPage({ onHome, onSignedIn }) {
       const result = await apiRequest("/api/auth/google", { method: "POST", body: JSON.stringify({ credential, usn }) });
       if (result.needsRegistration) setGoogleRegistration({ credential, email: result.email });
       else onSignedIn(result.user);
-    } catch (requestError) { setError(requestError.message); }
+    } catch (requestError) {
+      setError(requestError.status === 401
+        ? "That USN or email and password don’t match. Check both and try again."
+        : requestError.status >= 500 || !requestError.status
+          ? "Sign-in service is unavailable. Check that the backend is running, then try again."
+          : requestError.message);
+    }
     finally { setBusy(false); }
   }
 
@@ -50,7 +56,13 @@ export function AuthPage({ onHome, onSignedIn }) {
         setMode("login");
         setValues((current) => ({ ...current, loginId: current.usn, password: "", confirmPassword: "" }));
       } else {
-        const result = await apiRequest("/api/auth/login", { method: "POST", body: JSON.stringify({ loginId: values.loginId, password: values.password }) });
+        const loginId = values.loginId.trim();
+        const looksLikeEmail = loginId.includes("@");
+        if (looksLikeEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(loginId)) {
+          setError("Enter a valid email address, or sign in with your USN.");
+          return;
+        }
+        const result = await apiRequest("/api/auth/login", { method: "POST", body: JSON.stringify({ loginId, password: values.password }) });
         onSignedIn(result.user);
       }
     } catch (requestError) { setError(requestError.message); }
@@ -72,9 +84,8 @@ export function AuthPage({ onHome, onSignedIn }) {
           <label>USN<input required maxLength="10" pattern="1RV[0-9]{2}[A-Za-z]{2}[0-9]{3}" title="Use 1RV, two year digits, two branch letters, and three digits (for example, 1RV26IS001)." autoComplete="off" placeholder="1RV26IS001" value={values.usn} onChange={(event) => setValues({ ...values, usn: event.target.value.toUpperCase() })} /><small>Format: 1RV + 2 year digits + 2 branch letters + 3 digits (e.g. 1RV26IS001)</small></label>
           <label>RVCE email<input required type="email" pattern=".+@rvce\.edu\.in" title="Use an email address ending in @rvce.edu.in." maxLength="254" autoComplete="email" placeholder="name.branch26@rvce.edu.in" value={values.email} onChange={(event) => setValues({ ...values, email: event.target.value })} /></label>
         </> : <label>USN or RVCE email<input required maxLength="254" autoComplete="username" placeholder="USN or name@rvce.edu.in" value={values.loginId} onChange={(event) => setValues({ ...values, loginId: event.target.value })} /></label>}
-        <label>Password<input required type={showPassword ? "text" : "password"} minLength={mode === "register" ? 12 : 1} maxLength="128" autoComplete={mode === "login" ? "current-password" : "new-password"} value={values.password} onChange={(event) => setValues({ ...values, password: event.target.value })} />{mode === "register" && <small>Use at least 12 characters.</small>}</label>
+        <label>Password<div className="password-input-wrap"><input required type={showPassword ? "text" : "password"} minLength={mode === "register" ? 12 : 1} maxLength="128" autoComplete={mode === "login" ? "current-password" : "new-password"} value={values.password} onChange={(event) => { setValues({ ...values, password: event.target.value }); setError(""); }} /><button className="password-visibility" type="button" aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)}><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{showPassword ? <><path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 002.8 2.8"/><path d="M9.9 5.2A10.8 10.8 0 0112 5c5 0 8.5 4.4 9.5 7-.4 1.1-1.2 2.3-2.3 3.4M6.2 6.2C3.8 7.6 2.7 10 2.5 12c1 2.6 4.5 7 9.5 7 1.4 0 2.7-.4 3.8-1"/></> : <><path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7z"/><circle cx="12" cy="12" r="3"/></>}</svg></button></div>{mode === "register" && <small>Use at least 12 characters.</small>}</label>
         {mode === "register" && <label>Confirm password<input required type={showPassword ? "text" : "password"} maxLength="128" autoComplete="new-password" value={values.confirmPassword} onChange={(event) => setValues({ ...values, confirmPassword: event.target.value })} /></label>}
-        <button className="account-link" type="button" aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)}>{showPassword ? "Hide password" : "Show password"}</button>
         {message && <p className="account-success" role="status">{message}</p>}
         {error && <p className="account-error" role="alert">{error}</p>}
         <button className="account-primary" disabled={busy || (mode === "register" && values.password !== values.confirmPassword)}>{busy ? "Please wait…" : mode === "login" ? "Sign in" : "Create account"}</button>
