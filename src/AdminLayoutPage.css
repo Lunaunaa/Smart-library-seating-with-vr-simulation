@@ -57,3 +57,8 @@
 .alp-palette-item { display:flex; align-items:center; gap:16px; width:100%; margin:12px 0; padding:12px; border:1px solid #40516b; border-radius:12px; background:#162337; color:white; cursor:grab; }
 .alp-palette-item[aria-pressed=true] { outline:2px solid #63d5b2; }
 .alp-palette-item svg { pointer-events:none; }
+.alp-palette-item {touch-action:none;user-select:none}
+.alp-ghost {position:fixed;z-index:9999;pointer-events:none;transform:translate(-50%,-50%);box-shadow:none;transition:none}
+.alp-ghost.table {background:#bb8a56;border:2px solid #593c25;border-radius:4px;width:46px;height:36px}
+.alp-ghost.chair {background:#196dc2;border:2px solid white;border-radius:50%;width:18px;height:18px}
+.alp-edit-dialog [role=alert] {position:sticky;top:0;z-index:3;background:#491e2b;color:white;padding:12px}

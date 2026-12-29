@@ -3,13 +3,14 @@ import { apiRequest } from "./api";
 import "./AdminLayoutPage.css";
 import AdminAssistant from "./AdminAssistant";
 
+const labelKey = label => label.trim().replace(/\s*\(\d+\)$/, "").toLowerCase();
+
 function activeSeatCount(table) {
   return table.seats.filter((seat) => seat.isActive).length;
 }
 
 function suggestSeats(table, count) {
-  const preview = selectedTableId === table.id && tableForm;
-                const [x, z] = preview ? [Number(preview.x), Number(preview.z)] : table.position;
+  const [x, z] = table.position;
   const [halfW, halfD] = table.dimensions;
   return Array.from({ length: count }, (_, index) => {
     const eachSide = Math.ceil(count / 2);
@@ -47,6 +48,10 @@ export default function AdminLayoutPage({ onHome }) {
   const [auditEvents, setAuditEvents] = useState(null);
   const [newTable, setNewTable] = useState({ label: "", seatCount: 4, x: 0, z: 0, width: 1.2, depth: 0.8, outdoor: false });
   const [paletteKind, setPaletteKind] = useState(null);
+  const plan = useRef(null);
+  const origin = useRef(null);
+  const [ghost,setGhost] = useState(null);
+  function clearGhost(){ origin.current=null; setGhost(null); }
   const drag = useRef(null);
   const popup = useRef(null);
   const [dragging, setDragging] = useState(false);
@@ -137,7 +142,7 @@ export default function AdminLayoutPage({ onHome }) {
   async function addTable(event) {
     event.preventDefault();
     if (!snapshot) return;
-    if (snapshot.tables.some(t => t.label.trim().toLowerCase() === newTable.label.trim().toLowerCase())) {
+    if (snapshot.tables.some(t => labelKey(t.label) === labelKey(newTable.label))) {
       setError("A table with this label already exists on this floor. Choose another label.");
       return;
     }
@@ -145,6 +150,10 @@ export default function AdminLayoutPage({ onHome }) {
     const halfDimensions = [Number(newTable.width), Number(newTable.depth)];
     const draft = { position: [Number(newTable.x), Number(newTable.z)], dimensions: halfDimensions };
     const seats = suggestSeats(draft, seatCount);
+    const fits = (x,z,w=0,d=0) => snapshot.layout.zones.some(zone =>
+      Math.abs(x-zone.x)+w <= zone.w/2 && Math.abs(z-zone.z)+d <= zone.d/2);
+    if(!fits(...draft.position,...halfDimensions)) return setError("Table crosses a floor zone boundary. Reduce its size or drop it farther inside.");
+    if(seats.some(({position:p})=>!fits(p.x,p.z))) return setError("A chair falls outside the floor. Move the table farther inside.");
     await runAction(() => apiRequest(`/api/admin/layout/floors/${floorNumber}/tables`, {
       method: "POST",
       body: JSON.stringify({ label: newTable.label, seatCount, position: draft.position, dimensions: halfDimensions,
@@ -155,6 +164,11 @@ export default function AdminLayoutPage({ onHome }) {
   async function addSeat(event) {
     event.preventDefault();
     if (!selectedTable || !seatForm || !snapshot) return;
+    const first=Number(seatForm.number);
+    const last=first+Number(seatForm.count||1)-1;
+    if(last>100) return setError("Seat numbers cannot exceed 100.");
+    const used=selectedTable.seats.find(s=>s.number>=first && s.number<=last);
+    if(used) return setError("Seat S"+used.number+" already exists at this table. Choose a free number.");
     const angle = Number(selectedTable.rotation || 0);
     const seats = Array.from({ length: Number(seatForm.count || 1) }, (_, index) => ({ number: Number(seatForm.number) + index,
       position: { x: Number(seatForm.x) + index * 0.55 * Math.cos(angle),
@@ -211,13 +225,14 @@ export default function AdminLayoutPage({ onHome }) {
   }
 
   function planPoint(event) {
-    const svg = event.currentTarget.ownerSVGElement || event.currentTarget;
+    const svg = plan.current;
     const point = svg.createSVGPoint();
     point.x = event.clientX; point.y = event.clientY;
     const mapped = point.matrixTransform(svg.getScreenCTM().inverse());
     return [mapped.x, mapped.y];
   }
   function beginDrag(event, table, seat) {
+    if (paletteKind) { event.stopPropagation(); placeItem(event,paletteKind); return; }
     if (busy || !table.isActive || (seat && !seat.isActive) || event.button !== 0) return;
     event.stopPropagation();
     event.preventDefault();
@@ -246,7 +261,7 @@ export default function AdminLayoutPage({ onHome }) {
   }
   function cancelEdit() {
     if (busy) return;
-    popup.current.close();
+    setError(""); popup.current.close();
     setTableForm(null); setSeatForm(null); setSelectedTableId(""); setSelectedSeatId("");
   }
   const dragTable = (event, table) => beginDrag(event,table);
@@ -258,11 +273,11 @@ export default function AdminLayoutPage({ onHome }) {
     if (!kind || busy || !snapshot) return;
     event.preventDefault();
     const [x,z] = planPoint(event);
-    if (x < bounds.minX || x > bounds.minX+bounds.width || z < bounds.minZ || z > bounds.minZ+bounds.height) return;
+    if (x < bounds.minX || x > bounds.minX+bounds.width || z < bounds.minZ || z > bounds.minZ+bounds.height) return setError("Drop the item inside the floor plan.");
     setSelectedSeatId(""); setTableForm(null);
     if (kind === "table") {
       setSelectedTableId(""); setSeatForm(null);
-      setNewTable({...newTable,x,z});
+      setNewTable({label:"",x,z,width:0.6,depth:0.5,outdoor:false,seatCount:4});
     } else {
       const active = snapshot.tables.filter(t => t.isActive);
       if (!active.length) { setError("Add a table before adding a chair."); return; }
@@ -312,9 +327,7 @@ export default function AdminLayoutPage({ onHome }) {
         <div className="alp-workspace">
           <section className="alp-plan-card" aria-label={`${snapshot.label} layout editor`}>
             <div className="alp-plan-heading"><div><h2>{snapshot.label}</h2><p>Choose a table or individual chair to edit. Inactive records are shown dashed.</p></div><span>{snapshot.tables.filter((table) => table.isActive).length} active tables · {snapshot.tables.reduce((total, table) => total + activeSeatCount(table), 0)} active seats</span></div>
-            <button className="alp-primary" onClick={() => {setSelectedTableId("");setSelectedSeatId("");setTableForm(null);setSeatForm(null);popup.current.showModal();}}>Add table</button>
-            <svg onDragOver={event => {if (!busy) {event.preventDefault();event.dataTransfer.dropEffect="copy";}}}
-              onDrop={event => {const kind=event.dataTransfer.getData("application/seatspace-item");if (["table","chair"].includes(kind)) placeItem(event,kind);}}
+            <svg ref={plan}
               onClick={event => {if (paletteKind) placeItem(event,paletteKind);}} className="alp-plan" viewBox={`${bounds.minX} ${bounds.minZ} ${bounds.width} ${bounds.height}`} role="img" aria-label={`${snapshot.label} floor plan with selectable tables and seats`}>
               {(snapshot.layout.zones ?? []).map((zone) => <rect key={zone.id} x={zone.x-zone.w/2} y={zone.z-zone.d/2} width={zone.w} height={zone.d} fill={zone.color || "#f6f0df"} stroke="#a7b0b9" strokeWidth="0.04" />)}
               {(snapshot.layout.walls ?? []).map((wall, index) => <line key={`wall-${index}`} x1={wall.x1} y1={wall.z1} x2={wall.x2} y2={wall.z2} stroke="#18212b" strokeWidth="0.22" strokeLinecap="square" />)}
@@ -331,19 +344,32 @@ export default function AdminLayoutPage({ onHome }) {
             </svg>
           </section>
           <aside className="alp-palette alp-section">
-            <h2>Add furniture</h2>
+            <h2>Place furniture</h2>
+            {ghost && <span aria-hidden="true" className={"alp-ghost "+ghost.kind} style={{left:ghost.left,top:ghost.top}}/>}
             <p>Drag a symbol onto the plan. Or select it, then click a position.</p>
             {["table","chair"].map(kind => <button key={kind} type="button" className="alp-palette-item"
-              disabled={busy} draggable={!busy} aria-pressed={paletteKind===kind}
-              onClick={() => setPaletteKind(paletteKind===kind ? null : kind)}
-              onDragStart={event => {
-                const canvas=document.createElement("canvas"); canvas.width=80; canvas.height=60;
-                const ctx=canvas.getContext("2d");
-                ctx.lineWidth=3;
-                if(kind==="table"){ctx.fillStyle="#bb8a56";ctx.strokeStyle="#593c25";ctx.fillRect(15,12,50,36);ctx.strokeRect(15,12,50,36);}
-                else {ctx.beginPath();ctx.arc(40,30,12,0,Math.PI*2);ctx.fillStyle="#196dc2";ctx.fill();ctx.strokeStyle="white";ctx.stroke();}
-                event.dataTransfer.setDragImage(canvas,40,30);
-                event.dataTransfer.setData("application/seatspace-item",kind);event.dataTransfer.effectAllowed="copy";}}>
+              disabled={busy} draggable={false} aria-pressed={paletteKind===kind}
+              onClick={event=>{if(event.detail===0) setPaletteKind(kind)}}
+              onPointerDown={event=>{
+                if(event.button!==0 || !event.isPrimary) return;
+                event.preventDefault();
+                event.currentTarget.setPointerCapture(event.pointerId);
+                origin.current=[event.clientX,event.clientY];
+              }}
+              onPointerMove={event=>{
+                if(origin.current && event.currentTarget.hasPointerCapture(event.pointerId))
+                  setGhost({kind,left:event.clientX,top:event.clientY});
+              }}
+              onPointerCancel={clearGhost}
+              onLostPointerCapture={clearGhost}
+              onPointerUp={event=>{
+                if(!origin.current || !event.isPrimary) return;
+                const [x,y]=origin.current;
+                clearGhost();
+                if(Math.hypot(x-event.clientX,y-event.clientY)<5) {
+                  setPaletteKind(paletteKind===kind ? null : kind);
+                } else placeItem(event,kind);
+              }}>
               <svg viewBox="0 0 80 60" width="80" height="60" aria-hidden="true">
                 {kind==="table" ? <rect x="15" y="12" width="50" height="36" rx="4" fill="#bb8a56" stroke="#593c25" strokeWidth="3"/> :
                   <circle cx="40" cy="30" r="12" fill="#196dc2" stroke="white" strokeWidth="3"/>}
@@ -396,7 +422,7 @@ export default function AdminLayoutPage({ onHome }) {
                 <label>Seat number<input type="number" min="1" max="100" value={seatForm.number} onChange={(event) => setSeatForm({ ...seatForm, number: event.target.value })} required /></label>
                 <p className="alp-hint">Drag chairs on the floor plan to arrange them.</p>
                 <label>Rotate chair (degrees)<input type="number" min={-360} max={360} step="1" value={Number(seatForm.rotation) * 180 / Math.PI} onChange={(event) => setSeatForm({ ...seatForm, rotation: Number(event.target.value) * Math.PI / 180 })} required /></label>
-                <div className="alp-row-actions"><button type="button" className="alp-secondary" onClick={() => setSeatForm(null)}>Cancel</button><button className="alp-primary" disabled={busy}>Add seat</button></div>
+                <div className="alp-row-actions"><button type="button" className="alp-secondary" onClick={cancelEdit}>Cancel</button><button className="alp-primary" disabled={busy}>Add seat</button></div>
               </form></section>
             )}
             {!selectedTable && !selectedSeat && (
