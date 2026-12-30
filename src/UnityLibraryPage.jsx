@@ -109,7 +109,8 @@ export default function UnityLibraryPage({ user, bookingId, navigationStart = "e
       <section className="unity-page-intro">
         <p className="tagline">RVCE LIBRARY · THIRD & FOURTH FLOORS</p>
         <h1>Virtual Library</h1>
-        <p>Walk through the generated floor, click a chair, check its live status and reserve it through SeatSpace.</p>
+        <p>Click inside the library first. Hold ↑ / ↓ or W / S to walk forward or backward. Use ← / → or A / D to step sideways. Hold Q to turn left or E to turn right. Combine either with ↑ to walk around a corner.</p>
+        <p><strong>Look around</strong> · Hold the right mouse button and drag left, right, up or down. On touchscreens, swipe on the look pad and hold the arrows to walk. Hold ↶ or ↷ to turn. Release to stop. Click or tap a chair to select it. Turn off Keyboard shortcuts before typing in Unity.</p>
       </section>
       {layoutNotice && <p role="status">{layoutNotice}</p>}
 
