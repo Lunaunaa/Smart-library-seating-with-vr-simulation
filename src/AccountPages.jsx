@@ -181,7 +181,7 @@ export function BookingPage({ onHome, onNavigate }) {
         {bookings.map((booking) => (
           <article className="account-row" key={booking.id}>
             <div>
-              <strong>{booking.tableId} · {booking.seatId}</strong>
+              <strong>{booking.tableLabel || booking.tableId} · {booking.seatLabel || booking.seatId}</strong>
               <span>{new Date(booking.startAt).toLocaleString()} – {new Date(booking.endAt).toLocaleTimeString()}</span>
               <small>{booking.status === "no_show" ? "Expired · automatically cancelled after the check-in window" : booking.checkedInAt && booking.status === "confirmed" ? "Checked in" : booking.status}</small>
               {booking.status === "confirmed" && !booking.checkedInAt && <small>

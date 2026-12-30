@@ -557,10 +557,13 @@ app.get("/api/navigation/bookings/:id", requireUser, async (req, res) => {
 app.get("/api/bookings/mine", requireUser, async (req, res) => {
   await expireBookings();
   const result = await pool.query(
-    `SELECT b.id, b.seat_id AS "seatId", COALESCE(b.booked_table_id,s.table_id) AS "tableId",
-       b.booked_floor_number AS "floorNumber", b.booked_table_label AS "tableLabel", b.start_at AS "startAt", b.end_at AS "endAt",
+    `SELECT b.id, b.seat_id AS "seatId",
+       COALESCE(b.booked_table_id,s.table_id) AS "tableId",
+       COALESCE(b.booked_table_label,t.label) AS "tableLabel",
+       'S' || s.seat_number AS "seatLabel",
+       b.booked_floor_number AS "floorNumber", b.start_at AS "startAt", b.end_at AS "endAt",
        b.check_in_deadline AS "checkInDeadline", b.checked_in_at AS "checkedInAt", b.checked_out_at AS "checkedOutAt", b.status
-     FROM bookings b JOIN seats s ON s.id = b.seat_id
+     FROM bookings b JOIN seats s ON s.id = b.seat_id JOIN library_tables t ON t.id = s.table_id
      WHERE b.user_id = $1 ORDER BY b.start_at DESC LIMIT 100`,
     [req.user.id],
   );
