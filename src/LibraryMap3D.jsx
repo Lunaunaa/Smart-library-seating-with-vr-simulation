@@ -112,6 +112,10 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
   const [seatState, setSeatState] = useState(() => buildSeatState(floor3.tables, {}, STATUS.UNKNOWN));
   const [selectedSeat,setSelectedSeat]= useState(null);
   const [selectedTable, setSelectedTable] = useState(null);
+  const [availabilityRange, setAvailabilityRange] = useState({startAt: null,endAt: null});
+  const [findSeats, setFindSeats] = useState(false);
+  const [finderQuery, setFinderQuery] = useState("");
+  const [finderAvailableOnly, setFinderAvailableOnly] = useState(false);
   const [availabilityError, setAvailabilityError] = useState("");
   const [layoutError, setLayoutError] = useState("");
   const [bookingError, setBookingError] = useState("");
@@ -119,7 +123,7 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
   const [view,        setView]        = useState("plan");
   const orbitRef = useRef();
   const availabilityRequest = useRef(0);
-  const availabilityRange = useRef({ startAt: null, endAt: null });
+  const availabilityTime = useRef({ startAt: null, endAt: null });
   const selectedSeatRef = useRef(null);
   const camPreset   = floorData.cameraDefault;
 
@@ -188,7 +192,10 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
   }, [activeFloorNumber, initialSelectedSeat, onClearPendingSeat, seatState]);
 
   const refreshAvailability = useCallback(async (startAt, endAt) => {
-    if (startAt && endAt) availabilityRange.current = { startAt, endAt };
+    if (startAt && endAt) {
+      availabilityTime.current = { startAt, endAt };
+      setAvailabilityRange({startAt,endAt});
+    }
     const requestId = ++availabilityRequest.current;
     const query = startAt && endAt
       ? `?startAt=${encodeURIComponent(startAt)}&endAt=${encodeURIComponent(endAt)}`
@@ -209,7 +216,7 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
 
   useEffect(() => {
     const refresh = () => {
-      const { startAt, endAt } = availabilityRange.current;
+      const { startAt, endAt } = availabilityTime.current;
       refreshAvailability(startAt, endAt);
     };
     const refreshWhenVisible = () => {
@@ -275,7 +282,7 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
       // Immediately re-fetch availability so the stats bar (available / booked /
       // checked-in counts) updates right after the booking is confirmed rather
       // than waiting up to 30 seconds for the next auto-refresh.
-      const { startAt: rangeStart, endAt: rangeEnd } = availabilityRange.current;
+      const { startAt: rangeStart, endAt: rangeEnd } = availabilityTime.current;
       refreshAvailability(rangeStart, rangeEnd);
     } catch (error) {
       setBookingError(error.message);
@@ -363,9 +370,14 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
           <span className="chip booked">{stats.booked} booked</span>
           <span className="chip occupied">{stats.occupied} checked in</span>
           <span className="chip total">{stats.total} total</span>
+          <button className="lm3d-btn sm" aria-expanded={findSeats} onClick={() => setFindSeats(v=>!v)}>{findSeats ? "Close seat finder" : "Find a seat"}</button>
         </div>
       </div>
 
+      {findSeats && <SeatFinder floor={floorData} floorNumber={activeFloorNumber} seatState={seatState}
+        onlyAvailable={finderAvailableOnly} setOnlyAvailable={setFinderAvailableOnly} query={finderQuery} setQuery={setFinderQuery} selectedRange={availabilityRange}
+        onSelect={(seatId) => {handleSelect(seatId); setFindSeats(false); }}
+        onClose={() => setFindSeats(false)} />}
       {/* ── Scene + Panel ── */}
       <div className="lm3d-body">
         {/* 3D Canvas */}
@@ -485,4 +497,29 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
       </div>
     </div>
   );
+}
+
+function SeatFinder({floor,floorNumber,seatState,onlyAvailable,setOnlyAvailable,query,setQuery,selectedRange,onSelect,onClose}) {
+  const [sort,setSort]=useState("table");
+  const matches=useMemo(()=>floor.tables.flatMap(table=>(table.seatRecords||[]).map((seat,index)=>({
+    seatId:seat.id,tableId:table.id,tableLabel:table.label,number:seat.number??index+1,
+    status:seatState[seat.id]??STATUS.UNKNOWN,outdoor:table.outdoor
+  }))).filter(item=>(!onlyAvailable||item.status===STATUS.AVAILABLE)
+    && (!query||[item.tableId,item.tableLabel,String(item.number)].some(x=>x.toLowerCase().includes(query.toLowerCase()))))
+    .sort(sort==="available"?((a,b)=>a.status===b.status?a.tableId.localeCompare(b.tableId):a.status===STATUS.AVAILABLE?-1:1):((a,b)=>a.tableId.localeCompare(b.tableId)||a.number-b.number)),[floor,seatState,onlyAvailable,query,sort]);
+  const rangeText=selectedRange.startAt&&selectedRange.endAt
+    ? new Date(selectedRange.startAt).toLocaleString()+" – "+new Date(selectedRange.endAt).toLocaleTimeString()
+    : "Choose a time in the booking panel to check that period.";
+  return <section className="seat-finder" aria-label="Seat finder">
+    <header><div><h2>Find a seat · Floor {floorNumber}</h2><p>Availability for {rangeText}</p></div><button className="lm3d-btn sm" onClick={onClose}>Close</button></header>
+    <div className="seat-finder-tools"><label>Search table or seat <input value={query} onChange={e=>setQuery(e.target.value)} placeholder="e.g. T12 or 4"/></label>
+      <label>Sort results <select value={sort} onChange={e=>setSort(e.target.value)}><option value="table">Table number</option><option value="available">Available first</option></select></label>
+      <label className="seat-finder-check"><input type="checkbox" checked={onlyAvailable} onChange={e=>setOnlyAvailable(e.target.checked)}/> Available seats only</label>
+    </div>
+    <p className="seat-finder-count" aria-live="polite">{matches.length} {onlyAvailable?"available ":""}seat{matches.length===1?"":"s"} shown</p>
+    <div className="seat-finder-results">{matches.map(item=><button key={item.seatId} disabled={item.status!==STATUS.AVAILABLE} onClick={()=>onSelect(item.seatId)}>
+      <strong>{item.tableLabel} · Seat {item.number}</strong><span className={"finder-status "+item.status}>{item.status===STATUS.AVAILABLE?"Available":item.status===STATUS.BOOKED?"Booked":item.status===STATUS.OCCUPIED?"Checked in":item.status===STATUS.UNKNOWN?"Status unknown":"Unavailable"}</span>
+    </button>)}
+    {!matches.length&&<p>No seats match these filters.</p>}</div>
+  </section>;
 }

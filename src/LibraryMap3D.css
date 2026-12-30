@@ -186,3 +186,18 @@
 .sp3d-table-seat.st-booked { background: #fffbeb; border-color: #ecd786; color: #854d0e; }
 .sp3d-table-seat.st-occupied { background: #fef2f2; border-color: #efb1b1; color: #991b1b; }
 .sp3d-table-seat.st-unavailable { background: #f1f5f9; color: #64748b; }
+.seat-finder { flex:none; padding:14px 18px; background:#172438; border-bottom:1px solid #334155; max-height:44vh; display:flex; flex-direction:column; gap:10px; }
+.seat-finder header {display:flex;align-items:center;justify-content:space-between;gap:16px}
+.seat-finder h2 {margin:0;color:#f8fafc;font-size:17px}
+.seat-finder header p,.seat-finder-count {margin:3px 0 0;color:#bac9dc;font-size:12px}
+.seat-finder-tools {display:flex;align-items:end;gap:10px;flex-wrap:wrap}
+.seat-finder-tools label {display:grid;gap:4px;color:#d6e0ef;font-size:12px}
+.seat-finder-tools input:not([type=checkbox]),.seat-finder-tools select {min-height:34px;min-width:150px;border-radius:7px;border:1px solid #52657c;background:#0e1929;color:#fff;padding:6px 9px;font:inherit}
+.seat-finder-tools .seat-finder-check {display:flex;align-items:center;min-height:34px}
+.seat-finder-results {display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:7px;overflow:auto}
+.seat-finder-results button {display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:42px;text-align:left;border:1px solid #41536b;background:#202f43;color:#f3f7fb;border-radius:8px;padding:8px 10px;cursor:pointer}
+.seat-finder-results button:hover:not(:disabled),.seat-finder-results button:focus-visible {border-color:#60d6af;outline:2px solid #60d6af55}
+.seat-finder-results button:disabled {opacity:.6;cursor:not-allowed}
+.finder-status {font-size:11px;color:#dce7f5}
+.finder-status.available {color:#73e3b7}.finder-status.booked {color:#f4d36d}.finder-status.occupied,.finder-status.unavailable {color:#f99}
+@media(max-width:650px){.lm3d-stats{margin-left:0}.seat-finder{padding:11px;max-height:48vh}.seat-finder-tools{display:grid;grid-template-columns:1fr 1fr}.seat-finder-tools input:not([type=checkbox]),.seat-finder-tools select{min-width:0;width:100%}.seat-finder-tools .seat-finder-check{grid-column:1/-1}}
