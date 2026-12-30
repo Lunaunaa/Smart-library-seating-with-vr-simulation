@@ -1,7 +1,7 @@
 // Conservative, layout-derived virtual routes. No inter-floor connection is assumed.
 const STEP = 0.20;
-// Unity's CharacterController has a 0.27 m radius. Keep a small margin.
-const CLEARANCE = 0.29;
+// Browser walkthrough camera clearance in metres.
+const CLEARANCE = 0.14;
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 function segmentDistance(p, a, b) {
@@ -23,8 +23,11 @@ function nearBoundary(p, wall, doors, clearance) {
   const dx = b.x - a.x, dz = b.z - a.z, length = Math.hypot(dx, dz);
   if (!length) return true;
   const project = (q) => ((q.x - a.x) * dx + (q.z - a.z) * dz) / length;
-  const inDoor = doors.some((door) => segmentDistance(door, a, b) <= 0.4
-    && Math.abs(project(p) - project(door)) < Math.max(0, door.width / 2 - CLEARANCE));
+  const inDoor = doors.some((hinge) => {
+    // On the west patio the door coordinate marks the north jamb.
+    const door = hinge.id?.startsWith("patio-door-") ? {...hinge,z:hinge.z+hinge.width/2} : hinge;
+    return segmentDistance(door, a, b) <= 0.4
+    && Math.abs(project(p) - project(door)) < Math.max(0, door.width / 2 - CLEARANCE); });
   return !inDoor;
 }
 
@@ -58,25 +61,39 @@ function clearSegment(a, b, walkable) {
   return true;
 }
 
-// Generate selectable landmarks from existing tables, never from invented corridors.
-// Every non-entrance point must pass the same obstacle test as the route grid.
+// These are named locations from the surveyed floor layout. The display
+// positions are snapped to a nearby walkable point before use by pathfinding.
 export function navigationStarts(layout, tables) {
+  const zones = layout.zones || [];
   const walkable = createWalkability(layout, tables);
-  const starts = layout.entrance?.pos ? [{ id: "entrance", label: "Floor entrance", position: { x: layout.entrance.pos[0], z: layout.entrance.pos[1] } }] : [];
-  for (const table of tables) {
-    if (table.id === "F4-PERIMETER" || !table.position || !table.dimensions) continue;
-    const [x, z] = table.position, [w, d] = table.dimensions, angle = table.rotation || 0;
-    let position = null;
-    for (const extra of [0.45, 0.7, 1.0]) {
-      for (const [dx, dz] of [[w+extra,0],[-w-extra,0],[0,d+extra],[0,-d-extra]]) {
-        const p = { x: x + Math.cos(angle)*dx + Math.sin(angle)*dz, z: z - Math.sin(angle)*dx + Math.cos(angle)*dz };
-        if (walkable(p)) { position = p; break; }
-      }
-      if (position) break;
+  const landmarks = [];
+  const add = (id,label,x,z) => landmarks.push({id,label,position:{x,z}});
+  if (layout.entrance?.pos) add("entrance","Front entrance",...layout.entrance.pos);
+  const desk = layout.furniture?.reception;
+  if (desk) add("reception","Front desk",desk.pos[0],desk.pos[1]-desk.size[1]/2-0.6);
+  const shelf = layout.shelves?.find(s=>s.d>s.w && s.x>-10);
+  if (shelf) add("bookshelf","Main hall bookshelves",shelf.x+shelf.w/2+0.6,shelf.z);
+  const restroom = layout.doors?.find(d=>d.id?.includes("washroom"));
+  if (restroom) add("restroom","Outside the restroom",restroom.x,restroom.z+(restroom.id==="washroom"?0.6:-0.6));
+  for (const zone of zones) {
+    if (zone.id==="garden-patio") {
+      add("garden-west","Garden patio · left end",zone.x-zone.w/2+0.65,zone.z-1.4);
+      add("garden-east","Garden patio · right end",zone.x+zone.w/2-0.65,zone.z-1.4);
     }
-    if (position) starts.push({ id: `table:${table.id}`, label: `Mapped aisle point near ${table.id}`, position });
+    if (zone.id==="left-patio") add("west-shelf","West patio bookshelves",zone.x-1.4,zone.z-4);
   }
-  return starts;
+  if (!landmarks.length || !zones.length) return [];
+  return landmarks.map(start => {
+    if (walkable(start.position)) return start;
+    const minX = Math.min(...zones.map(z=>z.x-z.w/2)), maxX=Math.max(...zones.map(z=>z.x+z.w/2));
+    const minZ = Math.min(...zones.map(z=>z.z-z.d/2)), maxZ=Math.max(...zones.map(z=>z.z+z.d/2));
+    let best = null;
+    for(let x=minX;x<=maxX;x+=STEP) for(let z=minZ;z<=maxZ;z+=STEP) {
+      const p={x,z}, d=distance(p,start.position);
+      if(d<=1.3 && walkable(p) && (!best || d<best.d)) best={p,d};
+    }
+    return best ? {...start,position:best.p} : null;
+  }).filter(Boolean);
 }
 
 export function planRoute(layout, tables, seatId, startPosition = null) {
@@ -109,7 +126,7 @@ export function routePlanner(layout, tables, seatId) {
       const p = { x: a.x + (b.x - a.x) * i / n, z: a.z + (b.z - a.z) * i / n };
       if ((layout.walls || []).some((w) => segmentDistance(p, { x: w.x1, z: w.z1 }, { x: w.x2, z: w.z2 }) < 0.12)) return false;
       if ((layout.patioBoundaries || []).some((w) => nearBoundary(p, w, layout.doors || [], 0.12))) return false;
-      if ((layout.shelves || []).some((s) => inRect(p, s.x, s.z, s.w / 2, s.d / 2))) return false;
+      if ((!viewFromAisle || distance(p,b)>0.25) && (layout.shelves || []).some((s) => inRect(p, s.x, s.z, s.w / 2, s.d / 2))) return false;
       if (Object.values(layout.furniture || {}).some((f) => f?.pos?.length >= 2 && f?.size?.length >= 2
         && inRect(p, f.pos[0], f.pos[1], f.size[0] / 2, f.size[1] / 2))) return false;
       if ((layout.plants || []).some((plant) => distance(p, plant) < 0.18 * (plant.scale || 1))) return false;
@@ -120,11 +137,11 @@ export function routePlanner(layout, tables, seatId) {
   };
   // Adjacent chair centres can be just 14 cm apart. Chairs block
   // walking, but the camera can look over them from the aisle.
-  const candidates = near(destination, 2.4).filter((id) => {
+  const candidates = near(destination, 1.85).filter((id) => {
     const p = point(id);
     return noBarrier(p, destination, true);
   });
-  const goals = candidates.filter(id => distance(point(id), destination) <= 1.15);
+  const goals = candidates.filter(id => distance(point(id), destination) <= 0.55);
 
   const parent = new Map(goals.map(id => [id, null]));
   const queue = [...goals];
@@ -151,10 +168,10 @@ export function routePlanner(layout, tables, seatId) {
   }
   return function from(startPosition = null) {
     if (!startPosition && !layout.entrance?.pos) return null;
-    const entrance = startPosition || { x: layout.entrance.pos[0], z: layout.entrance.pos[1] };
+    const entrance = startPosition || navigationStarts(layout, tables).find(s => s.id === "entrance")?.position;
+    if (!entrance) return null;
     if (startPosition && !walkable(startPosition)) return null;
-    const start = near(entrance, 1.25).find(id => startPosition
-      ? clearSegment(entrance, point(id), walkable) : noBarrier(entrance, point(id)));
+    const start = near(entrance, 0.18).find(id => clearSegment(entrance, point(id), walkable));
     if (!parent.has(start)) return null;
     const raw = [];
     for (let id = start; id !== null; id = parent.get(id)) raw.push(point(id));

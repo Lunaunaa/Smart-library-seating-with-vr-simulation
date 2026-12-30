@@ -441,6 +441,8 @@ app.get("/api/floors/:floorNumber/availability", async (req, res) => {
   res.json({ floorNumber, startAt: range.startAt, endAt: range.endAt, seats: result.rows });
 });
 
+app.get("/api/booking-policy", (_req,res) => res.json({ checkInGraceMinutes: checkInGraceMinutes() }));
+
 app.post("/api/bookings", requireUser, async (req, res) => {
   const input = bookingSchema.parse(req.body);
   const startAt = new Date(input.startAt);
@@ -537,9 +539,14 @@ app.get("/api/navigation/bookings/:id", requireUser, async (req, res) => {
   const row = snapshot.rows[0];
   const starts = navigationStarts(row.layout, row.tables);
   const from = routePlanner(row.layout, row.tables, booking.rows[0].seat_id);
-  const routeFor = start => from(start.id === "entrance" ? null : start.position);
+  const routeFor = start => from(start.position);
   if (req.query.listStarts === "1") return res.json({ floorNumber: floor, layoutVersion: String(row.layout_version),
-    starts: starts.filter(start => routeFor(start)?.points.length > 1) });
+    starts: starts.flatMap(start => {
+      const route = routeFor(start);
+      if (!route || route.points.length < 2) return [];
+      const metres = route.steps.reduce((sum, step) => sum + step.distance, 0);
+      return [{ ...start, metres: Math.round(metres * 10) / 10 }];
+    }).sort((a,b) => Number(b.id === "entrance") - Number(a.id === "entrance") || b.metres - a.metres) });
   const start = starts.find((item) => item.id === (req.query.start || "entrance"));
   if (!start) return res.status(422).json({ error: "Choose a current mapped starting point." });
   const route = routeFor(start);
@@ -550,10 +557,13 @@ app.get("/api/navigation/bookings/:id", requireUser, async (req, res) => {
 app.get("/api/bookings/mine", requireUser, async (req, res) => {
   await expireBookings();
   const result = await pool.query(
-    `SELECT b.id, b.seat_id AS "seatId", COALESCE(b.booked_table_id,s.table_id) AS "tableId",
-       b.booked_floor_number AS "floorNumber", b.booked_table_label AS "tableLabel", b.start_at AS "startAt", b.end_at AS "endAt",
+    `SELECT b.id, b.seat_id AS "seatId",
+       COALESCE(b.booked_table_id,s.table_id) AS "tableId",
+       COALESCE(b.booked_table_label,t.label) AS "tableLabel",
+       'S' || s.seat_number AS "seatLabel",
+       b.booked_floor_number AS "floorNumber", b.start_at AS "startAt", b.end_at AS "endAt",
        b.check_in_deadline AS "checkInDeadline", b.checked_in_at AS "checkedInAt", b.checked_out_at AS "checkedOutAt", b.status
-     FROM bookings b JOIN seats s ON s.id = b.seat_id
+     FROM bookings b JOIN seats s ON s.id = b.seat_id JOIN library_tables t ON t.id = s.table_id
      WHERE b.user_id = $1 ORDER BY b.start_at DESC LIMIT 100`,
     [req.user.id],
   );
