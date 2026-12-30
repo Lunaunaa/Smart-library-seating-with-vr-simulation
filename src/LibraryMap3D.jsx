@@ -115,7 +115,7 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
   const [availabilityRange, setAvailabilityRange] = useState({startAt: null,endAt: null});
   const [findSeats, setFindSeats] = useState(false);
   const [finderQuery, setFinderQuery] = useState("");
-  const [finderAvailableOnly, setFinderAvailableOnly] = useState(false);
+  const [finderAvailableOnly, setFinderAvailableOnly] = useState(true);
   const [availabilityError, setAvailabilityError] = useState("");
   const [layoutError, setLayoutError] = useState("");
   const [bookingError, setBookingError] = useState("");
@@ -370,13 +370,13 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
           <span className="chip booked">{stats.booked} booked</span>
           <span className="chip occupied">{stats.occupied} checked in</span>
           <span className="chip total">{stats.total} total</span>
-          <button className="lm3d-btn sm" aria-expanded={findSeats} onClick={() => setFindSeats(v=>!v)}>{findSeats ? "Close seat finder" : "Find a seat"}</button>
+          <button className="lm3d-btn sm" aria-haspopup="dialog" onClick={() => setFindSeats(v=>!v)}>{findSeats ? "Close seat finder" : "Find a seat"}</button>
         </div>
       </div>
 
-      {findSeats && <SeatFinder floor={floorData} floorNumber={activeFloorNumber} seatState={seatState}
+      {findSeats && <SeatFinder floor={floorData} floorNumber={activeFloorNumber} changeFloor={setActiveFloorNumber} seatState={seatState} error={availabilityError || layoutError}
         onlyAvailable={finderAvailableOnly} setOnlyAvailable={setFinderAvailableOnly} query={finderQuery} setQuery={setFinderQuery} selectedRange={availabilityRange}
-        onSelect={(seatId) => {handleSelect(seatId); setFindSeats(false); }}
+        onSelect={(seatId) => {if (selectedSeat !== seatId) handleSelect(seatId); setFindSeats(false); }}
         onClose={() => setFindSeats(false)} />}
       {/* ── Scene + Panel ── */}
       <div className="lm3d-body">
@@ -499,27 +499,55 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
   );
 }
 
-function SeatFinder({floor,floorNumber,seatState,onlyAvailable,setOnlyAvailable,query,setQuery,selectedRange,onSelect,onClose}) {
-  const [sort,setSort]=useState("table");
-  const matches=useMemo(()=>floor.tables.flatMap(table=>(table.seatRecords||[]).map((seat,index)=>({
-    seatId:seat.id,tableId:table.id,tableLabel:table.label,number:seat.number??index+1,
-    status:seatState[seat.id]??STATUS.UNKNOWN,outdoor:table.outdoor
-  }))).filter(item=>(!onlyAvailable||item.status===STATUS.AVAILABLE)
-    && (!query||[item.tableId,item.tableLabel,String(item.number)].some(x=>x.toLowerCase().includes(query.toLowerCase()))))
-    .sort(sort==="available"?((a,b)=>a.status===b.status?a.tableId.localeCompare(b.tableId):a.status===STATUS.AVAILABLE?-1:1):((a,b)=>a.tableId.localeCompare(b.tableId)||a.number-b.number)),[floor,seatState,onlyAvailable,query,sort]);
-  const rangeText=selectedRange.startAt&&selectedRange.endAt
-    ? new Date(selectedRange.startAt).toLocaleString()+" – "+new Date(selectedRange.endAt).toLocaleTimeString()
-    : "Choose a time in the booking panel to check that period.";
-  return <section className="seat-finder" aria-label="Seat finder">
-    <header><div><h2>Find a seat · Floor {floorNumber}</h2><p>Availability for {rangeText}</p></div><button className="lm3d-btn sm" onClick={onClose}>Close</button></header>
-    <div className="seat-finder-tools"><label>Search table or seat <input value={query} onChange={e=>setQuery(e.target.value)} placeholder="e.g. T12 or 4"/></label>
-      <label>Sort results <select value={sort} onChange={e=>setSort(e.target.value)}><option value="table">Table number</option><option value="available">Available first</option></select></label>
-      <label className="seat-finder-check"><input type="checkbox" checked={onlyAvailable} onChange={e=>setOnlyAvailable(e.target.checked)}/> Available seats only</label>
+function SeatFinder({floor, floorNumber, changeFloor, seatState, error, onlyAvailable,
+  setOnlyAvailable, query, setQuery, selectedRange, onSelect, onClose}) {
+  const dialog = useRef(null);
+  const [area, setArea] = useState("");
+  useEffect(() => {
+    const node = dialog.current;
+    node.showModal();
+    return () => node.close();
+  }, []);
+
+  const tables = floor.tables.filter(t => t.seatRecords?.length).map(t => {
+    const [x,z] = t.pos;
+    const zone = floor.floorZones.find(r => Math.abs(x-r.x)<=r.w/2 && Math.abs(z-r.z)<=r.d/2);
+    const name = zone?.id?.replaceAll("-", " ") || (t.outdoor ? "outdoors" : "indoors");
+    const seats = t.seatRecords.map(s => ({...s, status:seatState[s.id] ?? STATUS.UNKNOWN}));
+    return { ...t, area:name.charAt(0).toUpperCase()+name.slice(1), seats };
+  }).sort((a,b)=>a.id.localeCompare(b.id,undefined,{numeric:true}));
+  const areas = [...new Set(tables.map(t=>t.area))].sort();
+  const search = query.trim().toLowerCase();
+  const groups = tables.filter(t=>!area || t.area===area).map(t=>({
+    ...t, matches:t.seats.filter(s=>(!onlyAvailable || s.status===STATUS.AVAILABLE) &&
+      [s.id,t.id,t.label,"S"+s.number,"Seat "+s.number].some(v=>String(v).toLowerCase().includes(search)))
+  })).filter(t=>t.matches.length);
+  const count = groups.reduce((n,t)=>n+t.matches.length,0);
+  const time = new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit"});
+  const loading = !tables.length || tables.every(t=>t.seats.every(s=>s.status===STATUS.UNKNOWN));
+  return <dialog ref={dialog} className="seat-finder" aria-labelledby="finder-title" onCancel={onClose}>
+    <header><h2 id="finder-title">Find a seat</h2><button onClick={onClose} aria-label="Close seat finder">×</button></header>
+    {selectedRange.startAt && <p>{new Date(selectedRange.startAt).toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric"})} · {time.format(new Date(selectedRange.startAt))} – {time.format(new Date(selectedRange.endAt))}</p>}
+    <div className="finder-fields">
+      <label>Floor<select value={floorNumber} onChange={e=>{setArea("");setQuery("");changeFloor(Number(e.target.value));}}>
+        <option value="3">3rd floor</option><option value="4">4th floor</option>
+      </select></label>
+      <label>Area<select value={area} onChange={e=>setArea(e.target.value)}>
+        <option value="">All areas</option>{areas.map(a=><option key={a}>{a}</option>)}
+      </select></label>
+      <label>Table or seat<input type="search" placeholder="Search" value={query} onChange={e=>setQuery(e.target.value)}/></label>
     </div>
-    <p className="seat-finder-count" aria-live="polite">{matches.length} {onlyAvailable?"available ":""}seat{matches.length===1?"":"s"} shown</p>
-    <div className="seat-finder-results">{matches.map(item=><button key={item.seatId} disabled={item.status!==STATUS.AVAILABLE} onClick={()=>onSelect(item.seatId)}>
-      <strong>{item.tableLabel} · Seat {item.number}</strong><span className={"finder-status "+item.status}>{item.status===STATUS.AVAILABLE?"Available":item.status===STATUS.BOOKED?"Booked":item.status===STATUS.OCCUPIED?"Checked in":item.status===STATUS.UNKNOWN?"Status unknown":"Unavailable"}</span>
-    </button>)}
-    {!matches.length&&<p>No seats match these filters.</p>}</div>
-  </section>;
+    <div className="finder-meta"><label><input type="checkbox" checked={onlyAvailable} onChange={e=>setOnlyAvailable(e.target.checked)}/> Available only</label>
+      <span role="status">{!error && !loading && count+" seats"}</span></div>
+    <div className="finder-list" key={[floorNumber,area,search,onlyAvailable].join("|")}>
+      {error || (loading ? "Checking availability…" : !count ? "No matching seats. Try another area or clear your search." :
+        groups.map(t=><details key={t.id} name="finder-tables">
+          <summary><span>{t.label?.replace(/\s*\(\d+\)$/,"") || t.id}<small>{t.area}</small></span>
+            <span>{t.seats.filter(s=>s.status===STATUS.AVAILABLE).length} of {t.seats.length} free</span></summary>
+          <div>{t.matches.map(s=><button key={s.id} disabled={s.status!==STATUS.AVAILABLE} onClick={()=>onSelect(s.id)}>
+            Seat {s.number}<small>{{available:"Available",booked:"Booked",occupied:"Checked in",unknown:"Unknown"}[s.status] || "Unavailable"}</small>
+          </button>)}</div>
+        </details>))}
+    </div>
+  </dialog>;
 }
