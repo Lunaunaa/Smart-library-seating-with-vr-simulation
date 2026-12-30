@@ -278,7 +278,9 @@ export default function LibraryMap3D({ isAuthenticated = false, onRequireLogin, 
       selectedSeatRef.current = null;
       setSelectedSeat(null);
       setSelectedTable(null);
-      setBookingSuccess(`Booking ${result.booking.id} confirmed for ${seatId}.`);
+      const booking = result.booking;
+      const deadline = new Date(Math.min(Date.parse(booking.checkInDeadline), Date.parse(booking.endAt)));
+      setBookingSuccess(`Seat ${seatId} confirmed. Check in through My Bookings from ${new Date(booking.startAt).toLocaleString()} to ${deadline.toLocaleTimeString()}.`);
       // Immediately re-fetch availability so the stats bar (available / booked /
       // checked-in counts) updates right after the booking is confirmed rather
       // than waiting up to 30 seconds for the next auto-refresh.

@@ -441,6 +441,8 @@ app.get("/api/floors/:floorNumber/availability", async (req, res) => {
   res.json({ floorNumber, startAt: range.startAt, endAt: range.endAt, seats: result.rows });
 });
 
+app.get("/api/booking-policy", (_req,res) => res.json({ checkInGraceMinutes: checkInGraceMinutes() }));
+
 app.post("/api/bookings", requireUser, async (req, res) => {
   const input = bookingSchema.parse(req.body);
   const startAt = new Date(input.startAt);

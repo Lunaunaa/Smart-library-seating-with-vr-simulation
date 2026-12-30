@@ -1,3 +1,4 @@
+import { BookingAlert, cutoff } from "./BookingInfo";
 import { useCallback, useEffect, useState } from "react";
 import { apiRequest } from "./api";
 import GoogleSignIn from "./GoogleSignIn";
@@ -171,6 +172,7 @@ export function BookingPage({ onHome, onNavigate }) {
 
   return (
     <AccountFrame title="My bookings" onHome={onHome}>
+      <BookingAlert bookings={bookings} now={now}/>
       {loading && <p>Loading bookings…</p>}
       {error && <p className="account-error" role="alert">{error}</p>}
       {!loading && !error && bookings.length === 0 && <p className="account-intro">You do not have any bookings yet.</p>}
@@ -184,9 +186,9 @@ export function BookingPage({ onHome, onNavigate }) {
               <small>{booking.status === "no_show" ? "Expired · automatically cancelled after the check-in window" : booking.checkedInAt && booking.status === "confirmed" ? "Checked in" : booking.status}</small>
               {booking.status === "confirmed" && !booking.checkedInAt && <small>
                 {now < new Date(booking.startAt).getTime()
-                  ? `Check-in opens ${new Date(booking.startAt).toLocaleTimeString()}`
-                  : now <= new Date(booking.checkInDeadline).getTime()
-                    ? `Check in within ${Math.ceil((new Date(booking.checkInDeadline).getTime() - now) / 60_000)} min`
+                  ? `Check in from ${new Date(booking.startAt).toLocaleTimeString()} to ${new Date(cutoff(booking)).toLocaleTimeString()}`
+                  : now <= cutoff(booking)
+                    ? `Check in within ${Math.ceil((cutoff(booking) - now) / 60_000)} min`
                     : "Check-in deadline passed; expiry will be reflected when refreshed"}
               </small>}
             </div>
@@ -196,9 +198,9 @@ export function BookingPage({ onHome, onNavigate }) {
                 try { await onNavigate?.(booking.id); } catch (failure) { setError(failure.message); }
               }}>Navigate to my seat</button>}
               {booking.status === "confirmed" && !booking.checkedInAt && now < new Date(booking.startAt).getTime() && <button className="account-primary" disabled aria-label={`Check in opens at ${new Date(booking.startAt).toLocaleTimeString()}`}>Check-in opens at {new Date(booking.startAt).toLocaleTimeString()}</button>}
-              {booking.status === "confirmed" && !booking.checkedInAt && now >= new Date(booking.startAt).getTime() && now <= new Date(booking.checkInDeadline).getTime() && <button className="account-primary" disabled={actionId === booking.id} onClick={() => bookingAction(booking.id, "check-in")}>{actionId === booking.id ? "Please wait…" : "Check in"}</button>}
+              {booking.status === "confirmed" && !booking.checkedInAt && now >= new Date(booking.startAt).getTime() && now <= cutoff(booking) && <button className="account-primary" disabled={actionId === booking.id} onClick={() => bookingAction(booking.id, "check-in")}>{actionId === booking.id ? "Please wait…" : "Check in"}</button>}
               {booking.status === "confirmed" && booking.checkedInAt && now < new Date(booking.endAt).getTime() && <button className="account-primary" disabled={actionId === booking.id} onClick={() => bookingAction(booking.id, "check-out")}>{actionId === booking.id ? "Please wait…" : "Check out"}</button>}
-              {booking.status === "confirmed" && !booking.checkedInAt && now < new Date(booking.startAt).getTime() && <button className="account-secondary" disabled={actionId === booking.id} onClick={() => bookingAction(booking.id, "cancel")}>Cancel</button>}
+              {booking.status === "confirmed" && !booking.checkedInAt && now < new Date(booking.startAt).getTime() && <button className="account-secondary" disabled={actionId === booking.id} onClick={() => { if (window.confirm("Cancel your booking for "+booking.seatId+"? This releases the seat.")) bookingAction(booking.id, "cancel"); }}>Cancel</button>}
             </div>
           </article>
         ))}
