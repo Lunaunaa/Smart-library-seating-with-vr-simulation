@@ -22,6 +22,7 @@ export default function GuidedWalk({ route, snapshot, onBack, onChange, onUnity 
   const [paused, setPaused] = useState(false);
   const [arrived, setArrived] = useState(false);
   const path = useRef(null);
+  const guidance = useRef(null);
   const marker = useRef(null);
   const viewer = useRef(null);
   const distance = useRef(0);
@@ -36,8 +37,20 @@ export default function GuidedWalk({ route, snapshot, onBack, onChange, onUnity 
     function tick(now) {
       const dt = Math.min((now - (last ?? now)) / 1000, 0.25);
       last = now;
-      if (!paused) distance.current = Math.min(length, distance.current + dt * 1.65);
+      if (!paused && (!show3D || viewer.current)) distance.current = Math.min(length, distance.current + dt * 1.05);
       const d = distance.current;
+      let left = d;
+      let index = 0;
+      while (index < points.length - 1) {
+        const a = points[index], b = points[index+1];
+        const span = Math.hypot(b.x-a.x,b.z-a.z);
+        if (left < span) { left = span-left; break; }
+        left -= span;
+        index++;
+      }
+      const nextTurn = route.steps[index+1]?.instruction;
+      guidance.current.textContent = d >= length ? "Look for the green marker above your chair." :
+        Math.ceil(length-d) + " m remaining" + (nextTurn ? " · " + nextTurn + " in " + left.toFixed(1) + " m" : " · Continue to your seat");
       const here = line.getPointAtLength(d);
       marker.current.setAttribute("transform", `translate(${here.x} ${here.y})`);
       if (viewer.current) {
@@ -54,7 +67,7 @@ export default function GuidedWalk({ route, snapshot, onBack, onChange, onUnity 
     }
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [paused, destination, show3D, arrived]);
+  }, [paused, destination, show3D, arrived, points, route.steps]);
 
   function replay() {
     distance.current = 0;
@@ -64,6 +77,7 @@ export default function GuidedWalk({ route, snapshot, onBack, onChange, onUnity 
 
   return <main style={{background:"#f7f7f0",padding:"3vw",minHeight:"100vh",color:"#154639"}}>
     <p>Floor {route.floorNumber} · From {route.startLabel}</p>
+    <strong ref={guidance}/>
     <h2 role="status">{arrived ? "Arrived at" : paused ? "Paused on the way to" : "Walking to"} {route.tableLabel} · {seatId}</h2>
     <div style={{position:"relative",height:"65vh",borderRadius:16,overflow:"hidden",background:"#e6f7fc"}}>
       {show3D && <Canvas frameloop="demand" dpr={1} camera={{near:0.03,fov:70}}

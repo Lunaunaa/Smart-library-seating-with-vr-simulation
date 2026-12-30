@@ -537,9 +537,14 @@ app.get("/api/navigation/bookings/:id", requireUser, async (req, res) => {
   const row = snapshot.rows[0];
   const starts = navigationStarts(row.layout, row.tables);
   const from = routePlanner(row.layout, row.tables, booking.rows[0].seat_id);
-  const routeFor = start => from(start.id === "entrance" ? null : start.position);
+  const routeFor = start => from(start.position);
   if (req.query.listStarts === "1") return res.json({ floorNumber: floor, layoutVersion: String(row.layout_version),
-    starts: starts.filter(start => routeFor(start)?.points.length > 1) });
+    starts: starts.flatMap(start => {
+      const route = routeFor(start);
+      if (!route || route.points.length < 2) return [];
+      const metres = route.steps.reduce((sum, step) => sum + step.distance, 0);
+      return [{ ...start, metres: Math.round(metres * 10) / 10 }];
+    }).sort((a,b) => Number(b.id === "entrance") - Number(a.id === "entrance") || b.metres - a.metres) });
   const start = starts.find((item) => item.id === (req.query.start || "entrance"));
   if (!start) return res.status(422).json({ error: "Choose a current mapped starting point." });
   const route = routeFor(start);
